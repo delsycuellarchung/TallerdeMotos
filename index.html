@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Gestión Integral - Taller de Motos</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+</head>
+<body>
+
+<!-- ============ SPRITE DE ICONOS SVG ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+        <symbol id="i-grid" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+        <symbol id="i-box" viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+        <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></symbol>
+        <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+        <symbol id="i-hardhat" viewBox="0 0 24 24"><path d="M10 10V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v5"/><path d="M14 6a6 6 0 0 1 6 6v3"/><path d="M4 15v-3a6 6 0 0 1 6-6"/><rect x="2" y="15" width="20" height="4" rx="1"/></symbol>
+        <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+        <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+        <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+        <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+        <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></symbol>
+        <symbol id="i-edit" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+        <symbol id="i-barcode" viewBox="0 0 24 24"><path d="M3 5v14"/><path d="M8 5v14"/><path d="M12 5v14"/><path d="M17 5v14"/><path d="M21 5v14"/></symbol>
+        <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+        <symbol id="i-stop" viewBox="0 0 24 24"><rect width="14" height="14" x="5" y="5" rx="2"/></symbol>
+        <symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></symbol>
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+        <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+        <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+        <symbol id="i-paint" viewBox="0 0 24 24"><path d="m9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08"/><path d="M7.07 14.94c-1.66 0-3 1.35-3 3.02 0 1.33-2.5 1.52-2 2.02 1.08 1.1 2.49 2.02 4 2.02 2.2 0 4-1.8 4-4.04a3.01 3.01 0 0 0-3-3.02z"/></symbol>
+        <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+        <symbol id="i-trend" viewBox="0 0 24 24"><path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-5-5L5 21"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></symbol>
+        <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></symbol>
+        <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></symbol>
+        <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></symbol>
+        <symbol id="i-bars" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+    </defs>
+</svg>
+
+<!-- ============ PANTALLA DE ACCESO ============ -->
+<div id="loginScreen" class="login-screen" hidden>
+    <form id="loginForm" class="login-card" autocomplete="off">
+        <div class="login-logo"><svg class="ic"><use href="#i-wrench"/></svg></div>
+        <h1 class="login-title">Acceso al sistema</h1>
+        <p class="login-sub">Ingrese las credenciales del administrador.</p>
+        <label class="lbl" for="loginUser">Usuario</label>
+        <input type="text" id="loginUser" autocomplete="username" placeholder="Usuario">
+        <label class="lbl" for="loginPass">Contraseña</label>
+        <input type="password" id="loginPass" autocomplete="current-password" placeholder="Contraseña">
+        <p class="login-error" id="loginError" role="alert"></p>
+        <button type="submit" class="btn btn-primary btn-block">Ingresar</button>
+    </form>
+</div>
+
+<div class="app">
+
+    <!-- ============ ENCABEZADO ============ -->
+    <header class="site-header">
+        <div class="header-inner">
+            <div class="brand">
+                <div class="brand-logo"><svg class="ic"><use href="#i-wrench"/></svg></div>
+                <div>
+                    <div class="brand-name" id="brandNombre">Taller de Motos</div>
+                    <div class="brand-sub">Gestión integral</div>
+                </div>
+            </div>
+
+            <nav class="nav" aria-label="Navegación principal">
+                <button class="nav-btn active" data-view="panel" onclick="irA('panel')"><svg class="ic"><use href="#i-grid"/></svg>Panel general</button>
+                <button class="nav-btn" data-view="inventario" onclick="irA('inventario')"><svg class="ic"><use href="#i-box"/></svg>Inventario</button>
+                <button class="nav-btn" data-view="ventas" onclick="irA('ventas')"><svg class="ic"><use href="#i-barcode"/></svg>Ventas</button>
+                <button class="nav-btn" data-view="trabajos" onclick="irA('trabajos')"><svg class="ic"><use href="#i-hardhat"/></svg>Trabajos</button>
+                <button class="nav-btn" data-view="gastos" onclick="irA('gastos')"><svg class="ic"><use href="#i-wallet"/></svg>Gastos</button>
+                <button class="nav-btn" data-view="proformas" onclick="irA('proformas')"><svg class="ic"><use href="#i-file"/></svg>Proformas</button>
+                <button class="nav-btn" data-view="historial" onclick="irA('historial')"><svg class="ic"><use href="#i-history"/></svg>Historial</button>
+            </nav>
+
+            <div class="header-foot">
+                <div class="foot-actions">
+                    <button class="foot-link" onclick="cerrarSesion()">Cerrar sesión</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- ============ CONTENIDO ============ -->
+    <main class="main">
+        <header class="topbar">
+            <div>
+                <h1 id="tituloVista">Panel general</h1>
+                <p class="topbar-sub" id="fechaHoy"></p>
+            </div>
+            <div class="topbar-actions">
+                <button class="btn btn-outline" onclick="irA('proformas')"><svg class="ic"><use href="#i-file"/></svg>Nueva proforma</button>
+                <button class="btn btn-primary" onclick="irA('ventas')"><svg class="ic"><use href="#i-cart"/></svg>Nueva venta</button>
+            </div>
+        </header>
+
+        <!-- ============ PANEL ============ -->
+        <section class="view active" id="view-panel">
+
+            <div class="kpi-strip">
+                <div class="kpi">
+                    <span class="kpi-ic"><svg class="ic"><use href="#i-box"/></svg></span>
+                    <div>
+                        <span class="kpi-label">Valor de compra</span>
+                        <span class="kpi-value" id="kpiCompra">Bs 0.00</span>
+                        <span class="kpi-note">Inversión en inventario</span>
+                    </div>
+                </div>
+                <div class="kpi">
+                    <span class="kpi-ic"><svg class="ic"><use href="#i-tag"/></svg></span>
+                    <div>
+                        <span class="kpi-label">Valor de venta</span>
+                        <span class="kpi-value" id="kpiVenta">Bs 0.00</span>
+                        <span class="kpi-note">Precio al público</span>
+                    </div>
+                </div>
+                <div class="kpi kpi-good">
+                    <span class="kpi-ic"><svg class="ic"><use href="#i-trend"/></svg></span>
+                    <div>
+                        <span class="kpi-label">Ganancia potencial</span>
+                        <span class="kpi-value" id="kpiGanancia">Bs 0.00</span>
+                        <span class="kpi-note" id="kpiMargen">Margen: 0%</span>
+                    </div>
+                </div>
+                <div class="kpi">
+                    <span class="kpi-ic"><svg class="ic"><use href="#i-receipt"/></svg></span>
+                    <div>
+                        <span class="kpi-label">Ventas realizadas</span>
+                        <span class="kpi-value" id="kpiVentas">Bs 0.00</span>
+                        <span class="kpi-note" id="kpiVentasNota">0 ventas</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid-hero">
+                <div class="hero" id="heroCard">
+                    <div class="hero-top">
+                        <span class="hero-label">Utilidad neta realizada</span>
+                        <span class="hero-value" id="kpiUtilidad">Bs 0.00</span>
+                        <span class="hero-note">Ingresos − costo de lo vendido − gastos</span>
+                    </div>
+                    <div class="hero-rows">
+                        <div><span>Ingresos (ventas y mano de obra)</span><b id="heroIngresos">Bs 0.00</b></div>
+                        <div><span>Costo de lo vendido</span><b id="kpiCosto">Bs 0.00</b></div>
+                        <div><span>Gastos <small id="kpiGastosNota">0 registros</small></span><b id="kpiGastos">Bs 0.00</b></div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-pie"/></svg></span>Composición del valor de venta</h3></div>
+                    <div class="donut-wrap">
+                        <svg viewBox="0 0 140 140" class="donut" role="img" aria-label="Composición del valor de venta entre costo y ganancia">
+                            <circle class="donut-track" cx="70" cy="70" r="54"/>
+                            <circle id="donutCosto" class="donut-cost" cx="70" cy="70" r="54" transform="rotate(-90 70 70)"/>
+                            <circle id="donutGan" class="donut-gan" cx="70" cy="70" r="54" transform="rotate(-90 70 70)"/>
+                            <text x="70" y="68" class="donut-big" id="donutPct">0%</text>
+                            <text x="70" y="86" class="donut-sub">de margen</text>
+                        </svg>
+                        <div class="donut-legend">
+                            <div><i class="dot dot-cost"></i><span>Costo de compra</span><b id="barCostoLbl">0%</b></div>
+                            <div><i class="dot dot-gan"></i><span>Ganancia al público</span><b id="barGananciaLbl">0%</b></div>
+                        </div>
+                    </div>
+                    <div class="mini-stats">
+                        <div><b id="statUnidades">0</b><span>Unidades</span></div>
+                        <div><b id="statRefs">0</b><span>Productos</span></div>
+                        <div><b id="statBajo">0</b><span>Stock bajo</span></div>
+                        <div><b id="statTrabPend">0</b><span>Trabajos pendientes</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid-2">
+                <div class="card">
+                    <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-bars"/></svg></span>Ventas de los últimos 7 días (Bs)</h3></div>
+                    <div class="chart" id="chartSemana"></div>
+                </div>
+                <div class="card">
+                    <div class="card-head"><h3 class="ct"><span class="ct-ic ct-warn"><svg class="ic"><use href="#i-alert"/></svg></span>Alertas de stock bajo</h3></div>
+                    <div id="listaAlertas" class="plain-list"></div>
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-history"/></svg></span>Últimos movimientos</h3>
+                    <button class="btn btn-sm btn-outline" onclick="irA('historial')">Ver historial completo</button>
+                </div>
+                <div id="listaUltimos" class="plain-list"></div>
+            </div>
+        </section>
+
+        <!-- ============ INVENTARIO ============ -->
+        <section class="view" id="view-inventario">
+            <div class="grid-split inv-layout">
+                <div class="col">
+                    <div class="card" id="cardProducto">
+                        <div class="card-head">
+                            <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-plus"/></svg></span><span id="tituloFormProducto">Nuevo producto</span></h3>
+                            <button class="btn btn-sm btn-ghost" id="btnCancelarEdicion" style="display:none" onclick="cancelarEdicion()">Cancelar edición</button>
+                        </div>
+
+                        <div class="prod-grid">
+                            <div class="photo-row">
+                                <div class="photo-box" id="fotoPreview" onclick="document.getElementById('fotoRepuesto').click()" role="button" tabindex="0" aria-label="Agregar foto del producto">
+                                    <div class="photo-empty">
+                                        <span class="photo-ic"><svg class="ic"><use href="#i-camera"/></svg></span>
+                                        <strong>Agregar foto del producto</strong>
+                                        <small>Opcional · te ayuda a ubicarlo más rápido</small>
+                                    </div>
+                                    <div class="photo-tools">
+                                        <button type="button" onclick="event.stopPropagation(); document.getElementById('fotoRepuesto').click()"><svg class="ic"><use href="#i-image"/></svg>Cambiar</button>
+                                        <button type="button" class="del" onclick="event.stopPropagation(); quitarFoto()"><svg class="ic"><use href="#i-trash"/></svg>Quitar</button>
+                                    </div>
+                                </div>
+                                <div class="photo-choose">
+                                    <button type="button" class="btn btn-outline" onclick="document.getElementById('fotoCamara').click()"><svg class="ic"><use href="#i-camera"/></svg>Tomar foto</button>
+                                    <button type="button" class="btn btn-outline" onclick="document.getElementById('fotoRepuesto').click()"><svg class="ic"><use href="#i-image"/></svg>Elegir de galería</button>
+                                </div>
+                                <input type="file" id="fotoRepuesto" accept="image/*" style="display:none" onchange="cargarFoto(this)">
+                                <input type="file" id="fotoCamara" accept="image/*" capture="environment" style="display:none" onchange="cargarFoto(this)">
+                            </div>
+
+                            <div class="prod-fields">
+                                <section class="fsec">
+                                    <div class="sec"><span class="n">1</span>Identificación</div>
+                                    <div class="frow two">
+                                        <div class="field">
+                                            <label class="lbl">Nombre del producto</label>
+                                            <input type="text" id="nombreRepuesto" placeholder="Ej: Barniz alto sólido, Pistón NPI">
+                                        </div>
+                                        <div class="field">
+                                            <label class="lbl">Código de barras</label>
+                                            <div class="inline">
+                                                <input type="text" id="codigoRepuesto" placeholder="Escanee o escriba el código">
+                                                <button class="btn btn-outline btn-fit" onclick="generarCodigoForm()"><svg class="ic"><use href="#i-sparkle"/></svg>Generar</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </section>
+
+                                <section class="fsec">
+                                    <div class="sec"><span class="n">2</span>Stock y precios</div>
+                                    <div class="frow four">
+                                        <div class="field">
+                                            <label class="lbl">Cantidad</label>
+                                            <input type="number" id="cantidadActual" placeholder="0" min="0" step="any">
+                                        </div>
+                                        <div class="field">
+                                            <label class="lbl">Unidad</label>
+                                            <select id="unidadRepuesto">
+                                                <option value="u.">Unidades (u.)</option>
+                                                <option value="Litros">Litros (L)</option>
+                                                <option value="ml">Mililitros (ml)</option>
+                                                <option value="gramos">Gramos (g)</option>
+                                            </select>
+                                        </div>
+                                        <div class="field">
+                                            <label class="lbl">Precio de compra (Bs)</label>
+                                            <input type="number" id="precioCompra" placeholder="0.00" min="0" step="any" oninput="calcMargenForm()">
+                                        </div>
+                                        <div class="field">
+                                            <label class="lbl">Precio de venta (Bs)</label>
+                                            <input type="number" id="precioVenta" placeholder="0.00" min="0" step="any" oninput="calcMargenForm()">
+                                        </div>
+                                    </div>
+                                    <div class="margin-hint" id="margenForm">Margen de ganancia: —</div>
+                                </section>
+
+                                <section class="fsec">
+                                    <div class="sec"><span class="n">3</span>Clasificación</div>
+                                    <div class="frow two">
+                                        <div class="field">
+                                            <label class="lbl">Categoría</label>
+                                            <select id="categoriaRepuesto">
+                                                <option value="Mecánica">Mecánica</option>
+                                                <option value="Pintura">Pintura y carrocería</option>
+                                                <option value="Rectificado">Rectificado y tornería</option>
+                                            </select>
+                                        </div>
+                                        <div class="field">
+                                            <label class="lbl">Ubicación <em>(opcional)</em></label>
+                                            <input type="text" id="ubicacionRepuesto" placeholder="Estante o fila">
+                                        </div>
+                                    </div>
+                                </section>
+                            </div>
+                        </div>
+
+                        <div class="form-actions">
+                            <button class="btn btn-outline" onclick="document.getElementById('archivoCSV').click()" title="Columnas: Nombre, Cantidad, Precio compra, Precio venta, Categoría, Ubicación, Unidad, Código"><svg class="ic"><use href="#i-upload"/></svg>Carga Excel (.csv)</button>
+                            <button class="btn btn-primary" id="btnGuardarProducto" onclick="agregarRepuesto()"><svg class="ic"><use href="#i-check"/></svg>Guardar producto</button>
+                            <input type="file" id="archivoCSV" accept=".csv" style="display:none" onchange="importarCSV(this)">
+                        </div>
+                    </div>
+
+                    <div class="card card-steel" id="cardServicio">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-wrench"/></svg></span>Registrar servicio o mano de obra</h3></div>
+                        <p class="hint">Catálogo de precios fijos para rectificados, pintura u otros trabajos.</p>
+                        <div class="svc-grid">
+                            <div class="field">
+                                <label class="lbl">Nombre del servicio</label>
+                                <input type="text" id="nombreServicio" placeholder="Ej: Rectificado de cilindro">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">Precio de venta al cliente (Bs)</label>
+                                <input type="number" id="precioServicio" placeholder="0.00" min="0" step="any">
+                            </div>
+                            <button class="btn btn-primary" onclick="agregarServicio()"><svg class="ic"><use href="#i-check"/></svg>Guardar servicio</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col">
+                    <div class="card" id="cardCatalogo">
+                        <div class="card-head">
+                            <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-list"/></svg></span>Catálogo e inventario</h3>
+                            <button class="btn btn-sm btn-outline" onclick="exportarExcel()"><svg class="ic"><use href="#i-download"/></svg>Descargar Excel</button>
+                        </div>
+
+                        <div class="tabs">
+                            <button id="tabRepuestos" class="tab active" onclick="cambiarTab('productos')"><svg class="ic"><use href="#i-box"/></svg>Almacén e insumos <span class="count" id="cntProd">0</span></button>
+                            <button id="tabServicios" class="tab" onclick="cambiarTab('servicios')"><svg class="ic"><use href="#i-wrench"/></svg>Servicios <span class="count" id="cntServ">0</span></button>
+                        </div>
+
+                        <div class="filters">
+                            <div class="search"><svg class="ic"><use href="#i-search"/></svg><input type="text" id="buscadorRepuestos" placeholder="Buscar por nombre, código, ubicación o categoría" oninput="renderInventario()"></div>
+                            <button id="btnFiltroFaltantes" class="btn btn-amber" onclick="toggleFaltantes()"><svg class="ic"><use href="#i-alert"/></svg> Faltantes</button>
+                        </div>
+
+                        <div id="listaInventario" class="inventory-list"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ VENTAS ============ -->
+        <section class="view" id="view-ventas">
+            <div class="grid-split">
+                <div class="col">
+                    <div class="card card-brass">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escáner de código de barras</h3></div>
+                        <p class="hint">Al leer un código se abre la ventana de venta del producto.</p>
+
+                        <label class="lbl">Lector USB o ingreso manual</label>
+                        <div class="inline">
+                            <input type="text" id="inputBarra" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
+                            <button class="btn btn-primary btn-fit" onclick="enviarCodigoManual()">Buscar</button>
+                        </div>
+
+                        <div id="reader"></div>
+                        <button class="btn btn-outline btn-block" id="btnCamara" onclick="toggleCamara()"><svg class="ic"><use href="#i-camera"/></svg> Activar cámara</button>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-cart"/></svg></span>Venta manual</h3></div>
+                        <label class="lbl">Producto o servicio</label>
+                        <select id="selectRepuestoOrden" onchange="alCambiarItemVenta()"></select>
+                        <div class="inline">
+                            <div class="grow">
+                                <label class="lbl">Cantidad</label>
+                                <input type="number" id="cantidadGastarOrden" value="1" min="0.01" step="any" oninput="calcTotalVenta()">
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">Precio unitario (Bs)</label>
+                                <input type="number" id="precioVentaOrden" min="0" step="any" oninput="calcTotalVenta()">
+                            </div>
+                        </div>
+                        <label class="lbl">Cliente (opcional)</label>
+                        <input type="text" id="clienteVenta" placeholder="Nombre del cliente">
+                        <label class="lbl">Descuento (%)</label>
+                        <input type="number" id="descuentoVenta" value="0" min="0" max="100" step="any" oninput="calcTotalVenta()">
+                        <div class="total-line"><span>Total a cobrar</span><b id="totalVentaPrev">Bs 0.00</b></div>
+                        <button class="btn btn-primary btn-block" onclick="procesarVentaManual()">Registrar venta</button>
+                    </div>
+                </div>
+
+                <div class="col">
+                    <div class="card">
+                        <div class="card-head">
+                            <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-receipt"/></svg></span>Ventas recientes</h3>
+                            <span class="chip" id="totalVentasHoy">Hoy: Bs 0.00</span>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="table">
+                                <thead>
+                                    <tr><th>Fecha</th><th>Detalle</th><th class="num">Cant.</th><th class="num">P. unit.</th><th class="num">Total</th><th></th></tr>
+                                </thead>
+                                <tbody id="tablaVentas"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ GASTOS ============ -->
+        <section class="view" id="view-gastos">
+            <div class="grid-split">
+                <div class="col">
+                    <div class="card card-red">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-wallet"/></svg></span>Registrar gasto</h3></div>
+                        <label class="lbl">Concepto</label>
+                        <input type="text" id="gastoConcepto" placeholder="Ej: Lote de pistones, flete, alquiler">
+                        <div class="inline">
+                            <div class="grow">
+                                <label class="lbl">Categoría</label>
+                                <select id="gastoCategoria">
+                                    <option>Compra de inventario</option>
+                                    <option>Transporte / Flete</option>
+                                    <option>Herramientas</option>
+                                    <option>Alquiler</option>
+                                    <option>Servicios básicos</option>
+                                    <option>Sueldos</option>
+                                    <option>Otros</option>
+                                </select>
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">Monto (Bs)</label>
+                                <input type="number" id="gastoMonto" placeholder="0.00" min="0" step="any">
+                            </div>
+                        </div>
+                        <label class="lbl">Fecha</label>
+                        <input type="date" id="gastoFecha">
+                        <label class="lbl">Nota (opcional)</label>
+                        <input type="text" id="gastoNota" placeholder="Detalle adicional">
+                        <button class="btn btn-primary btn-block" onclick="agregarGasto()">Guardar gasto</button>
+                    </div>
+                    <div class="card">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-pie"/></svg></span>Resumen por categoría</h3></div>
+                        <div id="resumenGastos" class="plain-list"></div>
+                    </div>
+                </div>
+
+                <div class="col">
+                    <div class="card">
+                        <div class="card-head">
+                            <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-list"/></svg></span>Detalle de gastos</h3>
+                            <span class="chip chip-red" id="totalGastosChip">Total: Bs 0.00</span>
+                        </div>
+                        <div class="table-wrap">
+                            <table class="table">
+                                <thead><tr><th>Fecha</th><th>Concepto</th><th>Categoría</th><th class="num">Monto</th><th></th></tr></thead>
+                                <tbody id="tablaGastos"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ TRABAJOS DE EMPLEADOS ============ -->
+        <section class="view" id="view-trabajos">
+            <div class="grid-split">
+                <div class="col">
+                    <div class="card card-brass">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-hardhat"/></svg></span>Registrar trabajo de empleado</h3></div>
+                        <label class="lbl">Nombre del empleado</label>
+                        <input type="text" id="trabEmpleado" list="listaEmpleados" placeholder="Ej: Juan Pérez">
+                        <datalist id="listaEmpleados"></datalist>
+                        <label class="lbl">Trabajo realizado</label>
+                        <input type="text" id="trabDescripcion" placeholder="Ej: Rectificado de cilindro Pulsar 180">
+                        <div class="inline">
+                            <div class="grow">
+                                <label class="lbl">Costo del trabajo (Bs)</label>
+                                <input type="number" id="trabCosto" placeholder="0.00" min="0" step="any">
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">Estado</label>
+                                <select id="trabEstado">
+                                    <option value="Pendiente">Pendiente</option>
+                                    <option value="Pagado">Pagado</option>
+                                    <option value="Cancelado">Cancelado</option>
+                                </select>
+                            </div>
+                        </div>
+                        <button class="btn btn-primary btn-block" onclick="registrarTrabajo()">Registrar trabajo</button>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-pie"/></svg></span>Resumen</h3></div>
+                        <div class="mini-stats mini-3">
+                            <div><b id="resPagado">Bs 0.00</b><span>Pagado</span></div>
+                            <div><b id="resPendiente">Bs 0.00</b><span>Pendiente</span></div>
+                            <div><b id="resCancelado">Bs 0.00</b><span>Cancelado</span></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col">
+                    <div class="card" id="cardEmpleados">
+                        <div class="card-head">
+                            <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-user"/></svg></span>Empleados</h3>
+                            <span class="emp-count" id="cntTrabajadores">0</span>
+                        </div>
+                        <div class="emp-add">
+                            <input type="text" id="nuevoTrabajador" placeholder="Nombre del empleado">
+                            <button class="btn btn-primary btn-fit" onclick="agregarTrabajador()"><svg class="ic"><use href="#i-plus"/></svg>Agregar</button>
+                        </div>
+                        <div class="search" style="margin-bottom:14px">
+                            <svg class="ic"><use href="#i-search"/></svg>
+                            <input type="text" id="filtroTrabajador" placeholder="Buscar empleado o trabajo" oninput="renderTrabajadores()">
+                        </div>
+                        <div id="listaTrabajadores" class="emp-list"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ PROFORMAS ============ -->
+        <section class="view" id="view-proformas">
+            <div class="grid-split">
+                <div class="col">
+                    <div class="card" id="cardDatosTaller">
+                        <div class="card-head">
+                            <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-settings"/></svg></span>Datos del taller</h3>
+                            <button class="btn btn-sm btn-outline" onclick="guardarDatosTaller()"><svg class="ic"><use href="#i-check"/></svg>Guardar</button>
+                        </div>
+                        <p class="hint">Aparecen en el encabezado de las proformas y notas de venta.</p>
+                        <div class="inline">
+                            <div class="grow">
+                                <label class="lbl">Nombre del taller</label>
+                                <input type="text" id="cfgNombre" placeholder="Taller de Motos">
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">Teléfono</label>
+                                <input type="text" id="cfgTelefono" placeholder="Ej: 700 00000">
+                            </div>
+                        </div>
+                        <div class="inline">
+                            <div class="grow">
+                                <label class="lbl">Dirección</label>
+                                <input type="text" id="cfgDireccion" placeholder="Calle / zona">
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">NIT</label>
+                                <input type="text" id="cfgNit" placeholder="NIT del taller">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-file"/></svg></span>Nueva proforma</h3></div>
+                        <div class="inline">
+                            <div class="grow">
+                                <label class="lbl">Cliente</label>
+                                <input type="text" id="pfCliente" placeholder="Nombre o razón social">
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">Teléfono o NIT</label>
+                                <input type="text" id="pfContacto" placeholder="Contacto">
+                            </div>
+                        </div>
+
+                        <div class="divider"></div>
+                        <label class="lbl">Agregar producto o servicio</label>
+                        <select id="pfItem" onchange="alCambiarItemProforma()"></select>
+                        <div class="inline">
+                            <div class="grow">
+                                <label class="lbl">Cantidad</label>
+                                <input type="number" id="pfCantidad" value="1" min="0.01" step="any">
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">Precio unitario (Bs)</label>
+                                <input type="number" id="pfPrecio" min="0" step="any">
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">Desc. (%)</label>
+                                <input type="number" id="pfDescuentoLinea" value="0" min="0" max="100" step="any">
+                            </div>
+                        </div>
+                        <button class="btn btn-outline btn-block" onclick="agregarLineaProforma()"><svg class="ic"><use href="#i-plus"/></svg>Añadir a la proforma</button>
+                    </div>
+                </div>
+
+                <div class="col">
+                    <div class="card">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-list"/></svg></span>Detalle de la proforma</h3></div>
+                        <div class="table-wrap">
+                            <table class="table">
+                                <thead><tr><th>Descripción</th><th class="num">Cant.</th><th class="num">P. unit.</th><th class="num">Desc.</th><th class="num">Subtotal</th><th></th></tr></thead>
+                                <tbody id="tablaLineasProforma"></tbody>
+                            </table>
+                        </div>
+
+                        <div class="inline" style="margin-top:16px">
+                            <div class="grow">
+                                <label class="lbl">Descuento adicional (%)</label>
+                                <input type="number" id="pfDescuento" value="0" min="0" max="100" step="any" oninput="renderLineasProforma()">
+                            </div>
+                            <div class="grow">
+                                <label class="lbl">Validez (días)</label>
+                                <input type="number" id="pfValidez" value="7" min="1">
+                            </div>
+                        </div>
+                        <label class="lbl">Observaciones</label>
+                        <input type="text" id="pfObs" placeholder="Condiciones, tiempo de entrega, etc.">
+
+                        <div class="totals">
+                            <div><span>Subtotal</span><b id="pfSubtotal">Bs 0.00</b></div>
+                            <div><span>Descuento</span><b id="pfDescMonto">Bs 0.00</b></div>
+                            <div class="grand"><span>Total</span><b id="pfTotal">Bs 0.00</b></div>
+                        </div>
+                        <button class="btn btn-primary btn-block" onclick="generarProforma()"><svg class="ic"><use href="#i-printer"/></svg>Generar e imprimir proforma</button>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-history"/></svg></span>Proformas emitidas</h3></div>
+                        <div class="table-wrap">
+                            <table class="table">
+                                <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th class="num">Total</th><th></th></tr></thead>
+                                <tbody id="tablaProformas"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ============ HISTORIAL ============ -->
+        <section class="view" id="view-historial">
+            <div class="card">
+                <div class="card-head">
+                    <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-history"/></svg></span>Historial de movimientos</h3>
+                    <div class="btn-group">
+                        <button class="btn btn-sm btn-outline" onclick="exportarHistorial()"><svg class="ic"><use href="#i-download"/></svg>Exportar</button>
+                        <button class="btn btn-sm btn-danger-outline" onclick="limpiarHistorial()"><svg class="ic"><use href="#i-trash"/></svg>Limpiar</button>
+                    </div>
+                </div>
+
+                <div class="filters filters-wrap">
+                    <div class="search"><svg class="ic"><use href="#i-search"/></svg><input type="text" id="histBuscar" placeholder="Buscar en el historial" oninput="renderHistorial()"></div>
+                    <select id="histTipo" onchange="renderHistorial()" style="max-width:190px">
+                        <option value="">Todos los tipos</option>
+                        <option value="venta">Ventas</option>
+                        <option value="stock">Inventario</option>
+                        <option value="gasto">Gastos</option>
+                        <option value="trabajo">Trabajos</option>
+                        <option value="proforma">Proformas</option>
+                        <option value="sistema">Sistema</option>
+                    </select>
+                    <input type="date" id="histDesde" onchange="renderHistorial()" style="max-width:160px" aria-label="Desde">
+                    <input type="date" id="histHasta" onchange="renderHistorial()" style="max-width:160px" aria-label="Hasta">
+                </div>
+
+                <div class="chips-row" id="histResumen"></div>
+
+                <div class="table-wrap">
+                    <table class="table">
+                        <thead><tr><th>Fecha y hora</th><th>Tipo</th><th>Detalle</th><th class="num">Monto</th></tr></thead>
+                        <tbody id="tablaHistorial"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
