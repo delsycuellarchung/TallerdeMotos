@@ -1,0 +1,16 @@
+{
+  "framework": null,
+  "buildCommand": "npm run build:auth",
+  "outputDirectory": ".",
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, must-revalidate"
+        }
+      ]
+    }
+  ]
+}

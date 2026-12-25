@@ -1,0 +1,930 @@
+'use strict';
+
+// Pruebas de humo sin dependencias externas: ejecutan app.js en un DOM simulado.
+// Uso: node tests/smoke.js
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const APP_SRC = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
+
+function boot(seed = {}, sessionSeed = {}, swalHandler = null) {
+    const storage = new Map(Object.entries(seed));
+    const sessionMap = new Map(Object.entries(sessionSeed));
+    const elements = new Map();
+    const docListeners = {};
+    const prints = [];
+    const swalCalls = [];
+    let exportedBlob = null;
+
+    const makeEl = id => {
+        const classes = new Set();
+        const attrs = {};
+        const el = {
+            id: id || '', value: '', textContent: '', innerHTML: '', checked: false, files: [],
+            style: {}, dataset: {}, options: [],
+            classList: {
+                toggle(c, force) {
+                    const on = force === undefined ? !classes.has(c) : !!force;
+                    if (on) classes.add(c); else classes.delete(c);
+                    return on;
+                },
+                add(...cs) { cs.forEach(c => classes.add(c)); },
+                remove(...cs) { cs.forEach(c => classes.delete(c)); },
+                contains(c) { return classes.has(c); }
+            },
+            addEventListener() {}, removeEventListener() {}, focus() {}, click() {}, remove() {},
+            setAttribute(k, v) { attrs[k] = String(v); }, getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+            appendChild() {},
+            querySelector() { return null; }, getBoundingClientRect() { return { height: 0 }; }
+        };
+        return el;
+    };
+
+    const document = {
+        getElementById(id) {
+            if (!elements.has(id)) elements.set(id, makeEl(id));
+            return elements.get(id);
+        },
+        querySelectorAll() { return []; },
+        createElement(tag) {
+            const el = makeEl(tag);
+            if (tag === 'iframe') {
+                el.contentWindow = {
+                    document: {
+                        open() {}, write(html) { prints.push(html); }, close() {},
+                        getElementById() { return makeEl('page-size'); },
+                        querySelector() { return null; }
+                    },
+                    focus() {}, print() {}
+                };
+            }
+            return el;
+        },
+        createElementNS() { return makeEl('svg'); },
+        addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
+        body: makeEl('body')
+    };
+
+    class FakeFileReader {
+        readAsText(file) {
+            FakeFileReader.last = this.onload({ target: { result: file.text } });
+        }
+    }
+
+    const localStorage = {
+        getItem(k) { return storage.has(k) ? storage.get(k) : null; },
+        setItem(k, v) { storage.set(k, String(v)); },
+        removeItem(k) { storage.delete(k); }
+    };
+    const sessionStorage = {
+        getItem(k) { return sessionMap.has(k) ? sessionMap.get(k) : null; },
+        setItem(k, v) { sessionMap.set(k, String(v)); },
+        removeItem(k) { sessionMap.delete(k); }
+    };
+
+    const sandbox = {
+        console, document, localStorage, sessionStorage,
+        navigator: { mediaDevices: {} },
+        Swal: {
+            fire(opts) { swalCalls.push(opts); return Promise.resolve(swalHandler ? swalHandler(opts) : { isConfirmed: true }); },
+            showLoading() {}, close() {}
+        },
+        FileReader: FakeFileReader,
+        Blob, TextEncoder, TextDecoder,
+        URL: {
+            createObjectURL(blob) { exportedBlob = blob; return 'blob:test'; },
+            revokeObjectURL() {}
+        },
+        setTimeout(fn) { try { fn(); } catch { /* stub */ } return 0; }, clearTimeout() {},
+        window: { addEventListener() {}, scrollTo() {}, location: { href: '' } },
+        JsBarcode() {}
+    };
+    sandbox.window.document = document;
+    sandbox.window.localStorage = localStorage;
+    sandbox.window.sessionStorage = sessionStorage;
+    const ctx = vm.createContext(sandbox);
+    vm.runInContext(APP_SRC, ctx, { filename: 'app.js' });
+    vm.runInContext(`
+        globalThis.__t = {
+            get inventario() { return inventario; }, set inventario(v) { inventario = v; },
+            get ventas() { return ventas; }, set ventas(v) { ventas = v; },
+            get proformas() { return proformas; }, set proformas(v) { proformas = v; },
+            get trabajos() { return trabajos; }, set trabajos(v) { trabajos = v; },
+            get trabajadores() { return trabajadores; }, set trabajadores(v) { trabajadores = v; },
+            get historial() { return historial; }, set historial(v) { historial = v; },
+            get cfg() { return cfg; }, set cfg(v) { cfg = v; },
+            get lineasProforma() { return lineasProforma; },
+            get lineasVenta() { return lineasVenta; },
+            persistir, cargarDatosTaller, calcSplitTrabajo, toggleMenu, cerrarMenu, render, mov,
+            actualizarUsuarioEncabezado, leerUsuarioSesion, cerrarSesionApp,
+            renderInventario, renderTrabajadores, agregarTrabajador, cambiarFiltroTrabajador,
+            agregarProductoACarrito, registrarVentaCarrito, totalesCarritoVenta,
+            agregarItemManualACarrito, procesarVentaManual, calcTotalVenta, alCambiarItemVenta,
+            procesarCodigo,
+            agregarProductoAProforma, convertirProformaAVenta, anularVenta, anularProforma,
+            totalesProforma, parsearCSV, csvCampo, detectarSeparadorCSV,
+            exportarRespaldo, importarRespaldo, cargarEstado, exportarExcel,
+            guardarDatosTaller, imprimirProforma, imprimirNotaVenta,
+            vistaPreviaProforma, cerrarVistaPrevia,
+            eliminarVenta, eliminarTrabajo, eliminarProforma,
+            productosSinStock, aplicarReposicionStock, mostrarAlertaStockDiaria
+        };
+    `, ctx);
+
+    // Ejecuta el arranque de la app (equivale a DOMContentLoaded).
+    (docListeners['DOMContentLoaded'] || []).forEach(fn => fn());
+
+    return {
+        t: sandbox.__t,
+        storage,
+        sessionStorage,
+        window: sandbox.window,
+        elements,
+        prints,
+        swalCalls,
+        FakeFileReader,
+        getExportedBlob: () => exportedBlob
+    };
+}
+
+const tick = () => new Promise(r => setTimeout(r, 0));
+
+// Lee un ZIP "store" (sin compresión) y devuelve { nombre: contenido } validando CRC.
+function leerZip(buf) {
+    const entradas = {};
+    let eocd = -1;
+    for (let i = buf.length - 22; i >= 0; i--) {
+        if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+    }
+    assert.ok(eocd >= 0, 'el ZIP debe tener EOCD');
+    const total = buf.readUInt16LE(eocd + 10);
+    let p = buf.readUInt32LE(eocd + 16);
+    for (let k = 0; k < total; k++) {
+        assert.equal(buf.readUInt32LE(p), 0x02014b50, 'firma de entrada central');
+        assert.equal(buf.readUInt16LE(p + 10), 0, 'método store');
+        const crc = buf.readUInt32LE(p + 16);
+        const tamano = buf.readUInt32LE(p + 24);
+        const largoNombre = buf.readUInt16LE(p + 28);
+        const largoExtra = buf.readUInt16LE(p + 30);
+        const largoComentario = buf.readUInt16LE(p + 32);
+        const offsetLocal = buf.readUInt32LE(p + 42);
+        const nombre = buf.slice(p + 46, p + 46 + largoNombre).toString('utf8');
+        assert.equal(buf.readUInt32LE(offsetLocal), 0x04034b50, 'firma local: ' + nombre);
+        const lNombre = buf.readUInt16LE(offsetLocal + 26);
+        const lExtra = buf.readUInt16LE(offsetLocal + 28);
+        const inicio = offsetLocal + 30 + lNombre + lExtra;
+        const datos = buf.slice(inicio, inicio + tamano);
+        const esperado = require('node:zlib').crc32 ? require('node:zlib').crc32(datos) : null;
+        if (esperado !== null) assert.equal(crc, esperado >>> 0, 'CRC de ' + nombre);
+        entradas[nombre] = datos.toString('utf8');
+        p += 46 + largoNombre + largoExtra + largoComentario;
+    }
+    return entradas;
+}
+
+(async () => {
+    let passed = 0;
+    const test = async (name, fn) => {
+        try { await fn(); passed++; console.log(`ok - ${name}`); }
+        catch (err) { console.error(`FAIL - ${name}`); throw err; }
+    };
+
+    await test('arranque vacío crea la base atómica tallerBD', () => {
+        const { storage } = boot();
+        const db = JSON.parse(storage.get('tallerBD'));
+        assert.equal(db.version, 2);
+        assert.deepEqual(db.inventario, []);
+    });
+
+    await test('migración desde claves antiguas y foto inválida saneada', () => {
+        const seed = {
+            inventarioMotos: JSON.stringify([{
+                id: 'P1', nombre: 'Filtro', cantidadActual: 5, precioCompra: 10, precioVenta: 20,
+                codigo: 'C1', foto: 'javascript:alert(1)'
+            }]),
+            ventasMotos: JSON.stringify([{ id: 'V0', tipo: 'producto', nombre: 'Filtro', cantidad: 1, precioUnit: 20, total: 20, costoTotal: 10 }]),
+            configMotos: JSON.stringify({ nombre: 'Mi Taller', proformaN: 4 })
+        };
+        const { t, storage } = boot(seed);
+        assert.equal(t.inventario.length, 1);
+        assert.equal(t.inventario[0].foto, '');
+        assert.equal(t.ventas.length, 1);
+        assert.equal(t.cfg.nombre, 'Mi Taller');
+        const db = JSON.parse(storage.get('tallerBD'));
+        assert.equal(db.version, 2);
+        assert.equal(db.cfg.proformaN, 4);
+    });
+
+    await test('alerta diaria: avisa una vez por día solo por productos sin stock', () => {
+        const d = new Date();
+        d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+        const hoy = d.toISOString().slice(0, 10);
+        const base = {
+            version: 2, servicios: [], ventas: [], gastos: [], trabajos: [], trabajadores: [],
+            historial: [], proformas: [], cfg: {}
+        };
+        const sinStock = {
+            id: 'P0', nombre: 'Filtro', cantidadActual: 0, precioCompra: 10, precioVenta: 20,
+            unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C0', foto: ''
+        };
+        const conStock = {
+            id: 'P1', nombre: 'Aceite', cantidadActual: 5, precioCompra: 10, precioVenta: 20,
+            unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C1', foto: ''
+        };
+        const db = { ...base, inventario: [sinStock, conStock] };
+        const seed = { tallerBD: JSON.stringify(db) };
+        const alertasDe = r => r.swalCalls.filter(c => c.customClass && c.customClass.popup === 'stock-alert-popup');
+
+        const primero = boot(seed);
+        const alertas = alertasDe(primero);
+        assert.equal(alertas.length, 1);
+        assert.equal(alertas[0].title, 'Productos sin stock');
+        assert.match(alertas[0].html, /Filtro/);
+        assert.doesNotMatch(alertas[0].html, /Aceite/);
+        assert.equal(primero.storage.get('stockAlertaDia'), hoy);
+
+        const mismoDia = boot({ ...seed, stockAlertaDia: hoy });
+        assert.equal(alertasDe(mismoDia).length, 0, 'no debe repetirse el mismo día');
+
+        const diaAnterior = boot({ ...seed, stockAlertaDia: '2000-01-01' });
+        assert.equal(alertasDe(diaAnterior).length, 1, 'debe volver a mostrarse otro día');
+
+        const todoConStock = boot({ tallerBD: JSON.stringify({ ...base, inventario: [conStock] }) });
+        assert.equal(alertasDe(todoConStock).length, 0, 'no debe avisar si hay stock');
+    });
+
+    await test('reposición de stock: suma cantidades, registra movimiento y persiste', () => {
+        const { t, storage } = boot();
+        const prod = {
+            id: 'P0', nombre: 'Filtro', cantidadActual: 0, precioCompra: 10, precioVenta: 20,
+            unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C0', foto: ''
+        };
+        t.inventario.push(prod);
+        const n = t.aplicarReposicionStock([
+            { id: 'P0', cantidad: 4 },
+            { id: 'P0', cantidad: 1.5 },
+            { id: 'NO-EXISTE', cantidad: 3 },
+            { id: 'P0', cantidad: 0 }
+        ]);
+        assert.equal(n, 2);
+        assert.equal(prod.cantidadActual, 5.5);
+        assert.ok(t.historial.some(h => h.tipo === 'stock' && /Reposición/.test(h.detalle)));
+        assert.equal(JSON.parse(storage.get('tallerBD')).inventario[0].cantidadActual, 5.5);
+    });
+
+    await test('panel: alertas de stock muestran anillo, aviso y botón Reponer', () => {
+        const { t, elements } = boot();
+        const base = { precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', foto: '' };
+        t.inventario = [
+            { ...base, id: 'P1', nombre: 'Pastillas', cantidadActual: 1, codigo: 'C1' },
+            { ...base, id: 'P0', nombre: 'Filtro', cantidadActual: 0, codigo: 'C0' },
+            { ...base, id: 'P2', nombre: 'Aceite', cantidadActual: 8, codigo: 'C2' }
+        ];
+        t.render();
+        const html = elements.get('listaAlertas').innerHTML;
+        assert.match(html, /class="producto"/);
+        assert.match(html, /--nivel:0/);
+        assert.match(html, /--nivel:33/);
+        assert.match(html, /Agotado · mínimo 3 u\./);
+        assert.match(html, /Queda 1 u\. · mínimo 3 u\./);
+        assert.match(html, /reponerProducto\('P0'\)/);
+        assert.doesNotMatch(html, /Aceite/);
+        assert.ok(html.indexOf('Filtro') < html.indexOf('Pastillas'), 'los agotados deben mostrarse primero');
+
+        t.inventario = [{ ...base, id: 'P2', nombre: 'Aceite', cantidadActual: 8, codigo: 'C2' }];
+        t.render();
+        assert.match(elements.get('listaAlertas').innerHTML, /class="alertas-vacio"/);
+    });
+
+    await test('panel: últimos movimientos agrupan por día, marcan eliminados y muestran montos', () => {
+        const { t, elements } = boot();
+        t.historial = [
+            { id: 'H3', fecha: '2026-12-23T22:19:00', tipo: 'venta', detalle: 'Venta eliminada: 1 × "Bujía para moto"', monto: -25 },
+            { id: 'H2', fecha: '2026-12-19T18:48:00', tipo: 'venta', detalle: 'Venta: 1 × "Bujía para moto" a Bs 25,00', monto: 25 },
+            { id: 'H1', fecha: '2026-12-19T18:33:00', tipo: 'venta', detalle: 'Venta: 1 × "Aro de llanta" a Bs 280,00 (desc. Bs 4,00) · Cliente: Noelia', monto: 280 }
+        ];
+        t.render();
+        const html = elements.get('listaUltimos').innerHTML;
+        assert.match(html, /class="dia">23 de diciembre<\/h3>/);
+        assert.match(html, /class="dia">19 de diciembre<\/h3>/);
+        assert.match(html, /class="mov eliminada"/);
+        assert.match(html, /<span class="marca" aria-hidden="true">×<\/span>/);
+        assert.match(html, /<time datetime="2026-12-23T22:19">10:19/);
+        assert.match(html, /<h3>Bujía para moto<\/h3>/);
+        assert.match(html, /<b>Venta eliminada<\/b> · 1 unidad/);
+        assert.match(html, /<b>Venta<\/b> · 1 unidad · desc\. Bs 4,00 · Cliente: Noelia/);
+        assert.match(html, /<span class="monto">Bs 25,00<\/span>/);
+        assert.match(html, /<span class="monto">—<\/span>/);
+
+        const histHtml = elements.get('listaHistorial').innerHTML;
+        assert.match(histHtml, /class="dia">23 de diciembre<\/h3>/);
+        assert.match(histHtml, /class="mov eliminada"/);
+        assert.match(histHtml, /<b>Venta<\/b> · 1 unidad · desc\. Bs 4,00 · Cliente: Noelia/);
+
+        t.historial = [];
+        t.render();
+        assert.match(elements.get('listaUltimos').innerHTML, /class="movs-vacio"/);
+    });
+
+    await test('panel: ventas de 7 días muestran resumen, barras y mejor día', () => {
+        const { t, elements } = boot();
+        const dia = (daysAgo, total, id) => {
+            const d = new Date();
+            d.setHours(12, 0, 0, 0);
+            d.setDate(d.getDate() - daysAgo);
+            const fecha = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            return { id, fecha, total };
+        };
+        t.ventas = [
+            dia(0, 50, 'V1'),
+            dia(1, 100, 'V2'),
+            dia(2, 100, 'V3'),
+            dia(2, 55, 'V4')
+        ];
+        t.render();
+        const html = elements.get('chartSemana').innerHTML;
+        assert.match(html, /Total de la semana/);
+        assert.match(html, /Promedio por día/);
+        assert.match(html, /Mejor día/);
+        assert.match(html, /<strong>Bs 305,00<\/strong>/);
+        assert.match(html, /<strong>Bs 43,57<\/strong>/);
+        assert.match(html, /<ul class="dias" style="--max:155">/);
+        assert.equal((html.match(/<li/g) || []).length, 7);
+        assert.equal((html.match(/class="mejor"/g) || []).length, 1);
+        assert.match(html, /<li class="mejor">[\s\S]*?style="--v:155"[\s\S]*?<b>Bs 155<\/b>\s*<\/li>/);
+        assert.match(html, /style="--v:155"/);
+
+        t.ventas = [];
+        t.render();
+        assert.match(elements.get('chartSemana').innerHTML, /class="plain-empty"/);
+    });
+
+    await test('CSV: comillas, comas, comillas escapadas y separador ;', () => {
+        const { t } = boot();
+        assert.equal(t.csvCampo('a,b'), '"a,b"');
+        assert.equal(t.csvCampo('x "y"'), '"x ""y"""');
+        assert.equal(t.csvCampo('simple'), 'simple');
+        assert.equal(t.detectarSeparadorCSV('a;b;c\nd;e;f'), ';');
+        assert.equal(t.detectarSeparadorCSV('"a;b",c\nd,e'), ',');
+        const filas = t.parsearCSV('Nombre,Cantidad\n"A, b",2\n"x ""y""",3\n', ',')
+            .map(f => Array.from(f));
+        assert.deepEqual(filas[0], ['Nombre', 'Cantidad']);
+        assert.deepEqual(filas[1], ['A, b', '2']);
+        assert.deepEqual(filas[2], ['x "y"', '3']);
+    });
+
+    await test('proforma: costo histórico y anulación revierte stock/proforma', async () => {
+        const { t } = boot();
+        const prod = {
+            id: 'PROD-1', nombre: 'Plato', cantidadActual: 10, precioCompra: 100, precioVenta: 200,
+            unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'X', foto: ''
+        };
+        t.inventario.push(prod);
+        t.agregarProductoAProforma(prod, 2);
+        const linea = t.lineasProforma[0];
+        assert.equal(linea.costoUnit, 100);
+        assert.equal(linea.esServicio, false);
+        const pf = {
+            id: 'PF-1', numero: 'PR-001', cliente: 'Cliente', fecha: new Date().toISOString(),
+            items: [{ ...linea, total: 400 }], subtotal: 400, descLineas: 0, pctDesc: 0,
+            montoDesc: 0, total: 400
+        };
+        t.proformas.push(pf);
+        // Cambia el costo actual: la conversión debe usar el costo congelado (100).
+        prod.precioCompra = 999;
+
+        await t.convertirProformaAVenta('PF-1');
+        assert.equal(t.ventas.length, 1);
+        assert.equal(t.ventas[0].costoUnit, 100);
+        assert.equal(t.ventas[0].costoTotal, 200);
+        assert.equal(t.ventas[0].total, 400);
+        assert.equal(prod.cantidadActual, 8);
+        assert.equal(pf.convertida, true);
+        assert.equal(pf.ventaIds.length, 1);
+
+        await t.anularVenta(t.ventas[0].id);
+        assert.equal(t.ventas.length, 0);
+        assert.equal(prod.cantidadActual, 10);
+        assert.equal(pf.convertida, false);
+        assert.equal(pf.ventaIds, undefined);
+    });
+
+    await test('proforma: anular proforma anula sus ventas y devuelve stock', async () => {
+        const { t, elements } = boot();
+        const prod = {
+            id: 'PROD-1', nombre: 'Plato', cantidadActual: 10, precioCompra: 100, precioVenta: 200,
+            unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'X', foto: ''
+        };
+        t.inventario.push(prod);
+        t.agregarProductoAProforma(prod, 2);
+        const linea = t.lineasProforma[0];
+        const pf = {
+            id: 'PF-1', numero: 'PR-001', cliente: 'Cliente', fecha: new Date().toISOString(),
+            items: [{ ...linea, total: 400 }], subtotal: 400, descLineas: 0, pctDesc: 0,
+            montoDesc: 0, total: 400
+        };
+        t.proformas.push(pf);
+
+        await t.convertirProformaAVenta('PF-1');
+        assert.equal(t.ventas.length, 1);
+        assert.equal(prod.cantidadActual, 8);
+
+        await t.anularProforma('PF-1');
+        assert.equal(t.ventas.length, 0);
+        assert.equal(prod.cantidadActual, 10);
+        assert.equal(pf.anulada, true);
+        assert.equal(pf.convertida, false);
+        assert.equal(pf.ventaIds, undefined);
+        assert.ok(t.historial.some(h => /Proforma PR-001 anulada/.test(h.detalle)));
+        assert.ok(t.historial.some(h => /Venta anulada: 2 × "Plato"/.test(h.detalle)));
+
+        // La tabla muestra la proforma como Anulada y sin botón para volver a anularla.
+        const html = elements.get('tablaProformas').innerHTML;
+        assert.match(html, /Anulada/);
+        assert.doesNotMatch(html, /title="Anular proforma" onclick="anularProforma\('PF-1'\)"/);
+
+        // Una proforma anulada no puede volver a convertirse en venta.
+        await t.convertirProformaAVenta('PF-1');
+        assert.equal(t.ventas.length, 0);
+        assert.equal(pf.anulada, true);
+
+        // Anular una proforma sin convertir no toca ventas y la deja marcada.
+        const sinConvertir = {
+            id: 'PF-2', numero: 'PR-002', cliente: 'Otro', fecha: new Date().toISOString(),
+            items: [], subtotal: 0, descLineas: 0, pctDesc: 0, montoDesc: 0, total: 0
+        };
+        t.proformas.push(sinConvertir);
+        await t.anularProforma('PF-2');
+        assert.equal(sinConvertir.anulada, true);
+        assert.equal(t.ventas.length, 0);
+    });
+
+    await test('respaldo: exportar e importar reemplaza el estado', async () => {
+        const { t, storage, FakeFileReader, getExportedBlob } = boot();
+        t.inventario.push({ id: 'PROD-A', nombre: 'Bujía', cantidadActual: 3, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' });
+        t.persistir();
+        t.exportarRespaldo();
+        const blob = getExportedBlob();
+        assert.ok(blob, 'debe generar un blob');
+        const json = JSON.parse(await blob.text());
+        assert.equal(json.version, 2);
+        assert.equal(json.inventario[0].nombre, 'Bujía');
+
+        // Importar el mismo respaldo sobre una base reiniciada con otro producto.
+        const destino = boot();
+        destino.t.inventario.push({ id: 'PROD-B', nombre: 'Aceite', cantidadActual: 1, precioCompra: 1, precioVenta: 2, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' });
+        destino.t.importarRespaldo({ files: [{ text: JSON.stringify(json) }], value: 'x' });
+        await destino.FakeFileReader.last;
+        assert.equal(destino.t.inventario.length, 1);
+        assert.equal(destino.t.inventario[0].nombre, 'Bujía');
+        assert.equal(JSON.parse(destino.storage.get('tallerBD')).inventario[0].nombre, 'Bujía');
+    });
+
+    await test('ventas: eliminar venta devuelve stock, revierte proforma y muestra animación/éxito', async () => {
+        const { t, swalCalls } = boot();
+        const prod = {
+            id: 'PROD-2', nombre: 'Cadena', cantidadActual: 5, precioCompra: 50, precioVenta: 90,
+            unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C2', foto: ''
+        };
+        t.inventario.push(prod);
+        t.agregarProductoAProforma(prod, 2);
+        const pf = {
+            id: 'PF-2', numero: 'PF-0002', cliente: 'Cliente', fecha: new Date().toISOString(),
+            items: [{ ...t.lineasProforma[0], total: 180 }], subtotal: 180, descLineas: 0,
+            montoDesc: 0, total: 180
+        };
+        t.proformas.push(pf);
+        await t.convertirProformaAVenta('PF-2');
+        assert.equal(prod.cantidadActual, 3);
+        await t.eliminarVenta(t.ventas[0].id);
+        assert.equal(t.ventas.length, 0);
+        assert.equal(prod.cantidadActual, 5);
+        assert.equal(pf.convertida, false);
+        assert.ok(swalCalls.some(c => c.title === 'Eliminando venta...'), 'debe mostrar el estado de carga');
+        assert.ok(swalCalls.some(c => c.toast === true && c.title === 'Venta eliminada exitosamente'), 'debe mostrar el toast de éxito');
+    });
+
+    await test('trabajos: eliminar trabajo muestra animación y toast de éxito', async () => {
+        const { t, swalCalls } = boot();
+        t.trabajos.push({ id: 'JOB-1', fecha: new Date().toISOString(), empleado: 'Juan', descripcion: 'Cambio de aceite', costo: 50, estado: 'Pendiente', pctTrabajador: 0 });
+        await t.eliminarTrabajo('JOB-1');
+        assert.equal(t.trabajos.length, 0);
+        assert.ok(swalCalls.some(c => c.title === 'Eliminando trabajo...'), 'debe mostrar el estado de carga');
+        assert.ok(swalCalls.some(c => c.toast === true && c.title === 'Trabajo eliminado exitosamente'), 'debe mostrar el toast de éxito');
+    });
+
+    await test('venta normal: se puede anular, devuelve stock y muestra el movimiento', async () => {
+        const { t, elements } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        t.inventario.push(a);
+        t.agregarProductoACarrito(a);
+        await t.registrarVentaCarrito();
+        assert.equal(t.ventas.length, 1);
+        assert.equal(a.cantidadActual, 4);
+
+        // La tabla de Ventas ofrece el botón para anular la venta hecha.
+        const ventaId = t.ventas[0].id;
+        assert.match(elements.get('tablaVentas').innerHTML, new RegExp(`title="Anular venta" onclick="anularVenta\\('${ventaId}'\\)"`));
+
+        await t.anularVenta(ventaId);
+        assert.equal(t.ventas.length, 0);
+        assert.equal(a.cantidadActual, 5);
+        assert.ok(t.historial.some(h => /^Venta anulada: 1 × "Bujía"/.test(h.detalle)));
+        assert.match(elements.get('tablaVentas').innerHTML, /Aún no se registraron ventas/);
+    });
+
+    await test('ventas: todas las ventas listadas se pueden anular (sin límite de 25)', async () => {
+        const { t, elements } = boot();
+        const lista = Array.from({ length: 30 }, (_, i) => ({
+            id: `V-${i}`, fecha: new Date().toISOString(), tipo: 'servicio', itemId: 'SERV-X',
+            nombre: `Servicio ${i}`, unidad: '', cantidad: 1, precioUnit: 10, total: 10, costoUnit: 0, costoTotal: 0
+        }));
+        t.ventas = lista;
+        t.render();
+        const html = elements.get('tablaVentas').innerHTML;
+        assert.match(html, /anularVenta\('V-0'\)/);
+        assert.match(html, /anularVenta\('V-29'\)/);
+    });
+
+    await test('proformas: eliminar proforma muestra animación y toast de éxito', async () => {
+        const { t, swalCalls } = boot();
+        t.proformas.push({ id: 'PF-9', numero: 'PF-0009', cliente: 'Cliente', fecha: new Date().toISOString(), items: [], subtotal: 0, total: 0 });
+        await t.eliminarProforma('PF-9');
+        assert.equal(t.proformas.length, 0);
+        assert.ok(swalCalls.some(c => c.title === 'Eliminando proforma...'), 'debe mostrar el estado de carga');
+        assert.ok(swalCalls.some(c => c.toast === true && c.title === 'Proforma eliminada exitosamente'), 'debe mostrar el toast de éxito');
+    });
+
+    await test('impresión: la nota respeta el formato elegido (80mm o carta)', async () => {
+        const { t, elements, prints, storage } = boot();
+        const venta = {
+            id: 'V-1', fecha: new Date().toISOString(), tipo: 'producto', nombre: 'Filtro',
+            unidad: 'u.', cantidad: 1, precioUnit: 20, descuentoMonto: 0, total: 20, costoUnit: 10, costoTotal: 10
+        };
+        t.ventas.push(venta);
+
+        await t.imprimirNotaVenta('V-1', '80mm');
+        assert.match(prints[0], /class="ticket"/);
+        assert.doesNotMatch(prints[0], /class="sheet"/);
+
+        // El select guarda la configuración por defecto (onchange="guardarDatosTaller()").
+        elements.get('cfgNombre').value = 'Mi Taller';
+        elements.get('cfgImpresora').value = 'carta';
+        t.guardarDatosTaller();
+        assert.equal(t.cfg.tamanoImpresion, 'carta');
+        assert.equal(JSON.parse(storage.get('tallerBD')).cfg.tamanoImpresion, 'carta');
+
+        await t.imprimirNotaVenta('V-1', 'carta');
+        assert.match(prints[1], /class="sheet"/);
+        assert.doesNotMatch(prints[1], /class="ticket"/);
+    });
+
+    await test('impresión: pregunta el formato y usa la opción elegida (hoja carta)', async () => {
+        const { t, prints, swalCalls } = boot({}, {}, opts => (opts && opts.showDenyButton ? { isDenied: true } : { isConfirmed: true }));
+        t.ventas.push({
+            id: 'V-2', fecha: new Date().toISOString(), tipo: 'servicio', nombre: 'Cambio de aceite',
+            unidad: '', cantidad: 1, precioUnit: 50, descuentoMonto: 0, total: 50, costoUnit: 0, costoTotal: 0
+        });
+
+        await t.imprimirNotaVenta('V-2');
+        assert.ok(swalCalls.some(c => c.showDenyButton && /imprimir/i.test(String(c.title || ''))), 'debe preguntar el formato');
+        assert.match(prints[0], /class="sheet"/);
+        assert.doesNotMatch(prints[0], /class="ticket"/);
+    });
+
+    await test('impresión: cancelar el formato no imprime nada', async () => {
+        const { t, prints } = boot({}, {}, () => ({}));
+        t.ventas.push({
+            id: 'V-3', fecha: new Date().toISOString(), tipo: 'servicio', nombre: 'Alineación',
+            unidad: '', cantidad: 1, precioUnit: 30, descuentoMonto: 0, total: 30, costoUnit: 0, costoTotal: 0
+        });
+        await t.imprimirNotaVenta('V-3');
+        assert.equal(prints.length, 0);
+    });
+
+    await test('impresión: la proforma también pregunta el formato', async () => {
+        const { t, prints, swalCalls } = boot({}, {}, opts => (opts && opts.showDenyButton ? { isDenied: true } : { isConfirmed: true }));
+        const pf = {
+            id: 'PF-1', numero: 'PF-0001', fecha: new Date().toISOString(), validez: 7,
+            cliente: 'Ana', contacto: '', obs: '', items: [{ id: 'PROD-A', nombre: 'Bujía', unidad: 'u.', cantidad: 2, precio: 25, descuentoMonto: 0 }],
+            subtotal: 50, descLineas: 0, montoDesc: 0, descuentoPct: 0, descuentoTotal: 0, total: 50
+        };
+        await t.imprimirProforma(pf);
+        assert.ok(swalCalls.some(c => c.showDenyButton && /proforma/i.test(String(c.title || ''))), 'debe preguntar el formato');
+        assert.match(prints[0], /class="sheet"/);
+    });
+
+    await test('respaldo: rechaza JSON inválido sin borrar datos', async () => {
+        const { t } = boot();
+        t.inventario.push({ id: 'PROD-A', nombre: 'Bujía', cantidadActual: 3, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' });
+        t.importarRespaldo({ files: [{ text: '{invalido' }], value: 'x' });
+        await tick();
+        assert.equal(t.inventario.length, 1);
+    });
+
+    await test('búsqueda: filtra productos por código y por nombre sin tildes', () => {
+        const { t, elements } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 2, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
+        t.inventario.push(a, b);
+
+        elements.get('buscadorRepuestos').value = 'B1';
+        t.renderInventario();
+        const porCodigo = elements.get('listaInventario').innerHTML;
+        assert.match(porCodigo, /Aceite/);
+        assert.doesNotMatch(porCodigo, /Bujía/);
+
+        elements.get('buscadorRepuestos').value = 'bujia';
+        t.renderInventario();
+        const porNombre = elements.get('listaInventario').innerHTML;
+        assert.match(porNombre, /Bujía/);
+        assert.doesNotMatch(porNombre, /Aceite/);
+    });
+
+    await test('búsqueda: filtra empleados por nombre sin tildes', () => {
+        const { t, elements } = boot();
+        t.trabajadores.push({ id: 'EMP-1', nombre: 'José Pérez' }, { id: 'EMP-2', nombre: 'Ana Gómez' });
+        t.renderTrabajadores();
+        elements.get('filtroTrabajador').value = 'perez';
+        t.renderTrabajadores();
+        const html = elements.get('listaTrabajadores').innerHTML;
+        assert.match(html, /José Pérez/);
+        assert.doesNotMatch(html, /Ana Gómez/);
+    });
+
+    await test('encabezado: muestra el usuario de la sesión y el botón de cerrar sesión', () => {
+        const sinSesion = boot();
+        const usuarioVacio = sinSesion.elements.get('usuarioActual');
+        assert.equal(usuarioVacio.textContent, 'Invitado');
+        assert.equal(usuarioVacio.classList.contains('sin-sesion'), true);
+
+        const conAdmin = boot({ tm_login_admin_v1: JSON.stringify({ usuario: 'admin' }) });
+        const usuarioAdmin = conAdmin.elements.get('usuarioActual');
+        assert.equal(usuarioAdmin.textContent, 'admin');
+        assert.equal(usuarioAdmin.classList.contains('sin-sesion'), false);
+
+        const conSesion = boot(
+            { tm_login_admin_v1: JSON.stringify({ usuario: 'admin' }) },
+            { tm_login_session_v1: JSON.stringify({ usuario: 'favio' }) }
+        );
+        assert.equal(conSesion.elements.get('usuarioActual').textContent, 'favio');
+
+        conSesion.t.cerrarSesionApp();
+        assert.equal(conSesion.sessionStorage.getItem('tm_login_session_v1'), null);
+        assert.equal(conSesion.window.location.href, 'login/index.html?cerrado=1');
+    });
+
+    await test('menú mobile: toggleMenu abre, cierra y actualiza aria-expanded', () => {
+        const { t, elements } = boot();
+        t.toggleMenu();
+        const nav = elements.get('navPrincipal');
+        const btn = elements.get('navToggle');
+        assert.equal(nav.classList.contains('open'), true);
+        assert.equal(btn.classList.contains('open'), true);
+        assert.equal(btn.getAttribute('aria-expanded'), 'true');
+        t.toggleMenu();
+        assert.equal(nav.classList.contains('open'), false);
+        assert.equal(btn.classList.contains('open'), false);
+        assert.equal(btn.getAttribute('aria-expanded'), 'false');
+    });
+
+    await test('trabajos: la calculadora actualiza tienda y trabajador', () => {
+        const { t, elements } = boot();
+        elements.get('trabCosto').value = '100';
+        elements.get('trabPct').value = '30';
+        t.calcSplitTrabajo();
+        assert.match(elements.get('trabSplitTienda').textContent, /70/);
+        assert.match(elements.get('trabSplitTrabajador').textContent, /30/);
+    });
+
+    await test('trabajos: la tarjeta de empleado usa el diseño nuevo y conserva acciones', () => {
+        const { t, elements } = boot();
+        t.trabajadores.push({ id: 'EMP-1', nombre: 'José Pérez' });
+        t.trabajos.push({ id: 'JOB-1', fecha: new Date().toISOString(), empleado: 'José Pérez', descripcion: 'Rectificado', costo: 100, estado: 'Pendiente', pctTrabajador: 30 });
+        t.renderTrabajadores();
+        const html = elements.get('listaTrabajadores').innerHTML;
+        assert.match(html, /class="empleado"/);
+        assert.match(html, /Editar/);
+        assert.match(html, /Eliminar/);
+        assert.match(html, /Pendientes/);
+        assert.match(html, /cambiarFiltroTrabajador\('EMP-1'/);
+        assert.doesNotMatch(html, /class="rapido"/, 'la tarjeta de empleado no repite el formulario de trabajo');
+        assert.doesNotMatch(html, /agregarTrabajoTrabajador/, 'solo se registra trabajo en el panel de Registrar trabajo');
+    });
+
+    await test('carrito: escanear varios productos acumula líneas y registra la venta', async () => {
+        const { t } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 2, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
+        t.inventario.push(a, b);
+
+        t.agregarProductoACarrito(a);
+        t.agregarProductoACarrito(b);
+        t.agregarProductoACarrito(a); // El mismo producto suma cantidad.
+        assert.equal(t.lineasVenta.length, 2);
+        assert.equal(t.lineasVenta[0].cantidad, 2);
+        assert.equal(t.totalesCarritoVenta().total, 36);
+
+        await t.registrarVentaCarrito();
+        assert.equal(t.ventas.length, 2);
+        assert.ok(t.ventas.every(v => v.grupoId), 'las ventas del carrito comparten grupo');
+        assert.equal(a.cantidadActual, 3);
+        assert.equal(b.cantidadActual, 1);
+        assert.equal(t.lineasVenta.length, 0);
+    });
+
+    await test('venta manual: al seleccionar productos se muestran en el carrito con su cantidad', async () => {
+        const { t, elements } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 10, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 5, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
+        t.inventario.push(a, b);
+
+        // Al elegir un producto se agrega de inmediato al carrito.
+        elements.get('selectRepuestoOrden').value = 'PROD-A';
+        t.alCambiarItemVenta();
+        assert.equal(t.lineasVenta.length, 1);
+        assert.equal(t.lineasVenta[0].itemId, 'PROD-A');
+        assert.equal(t.lineasVenta[0].cantidad, 1);
+
+        // Cambiar la cantidad en el formulario actualiza la línea del carrito.
+        elements.get('cantidadGastarOrden').value = '4';
+        t.calcTotalVenta();
+        assert.equal(t.lineasVenta[0].cantidad, 4);
+
+        // Elegir otro producto suma otra línea al carrito.
+        elements.get('selectRepuestoOrden').value = 'PROD-B';
+        t.alCambiarItemVenta();
+        assert.equal(t.lineasVenta.length, 2);
+        elements.get('cantidadGastarOrden').value = '2';
+        t.calcTotalVenta();
+        assert.equal(t.lineasVenta[1].cantidad, 2);
+        assert.equal(t.totalesCarritoVenta().total, 4 * 8 + 2 * 20);
+
+        // Volver a elegir un producto ya cargado no lo duplica: sincroniza el formulario.
+        elements.get('selectRepuestoOrden').value = 'PROD-A';
+        t.alCambiarItemVenta();
+        assert.equal(t.lineasVenta.length, 2);
+        assert.equal(elements.get('cantidadGastarOrden').value, 4);
+
+        await t.procesarVentaManual();
+        assert.equal(t.ventas.length, 2);
+        assert.equal(a.cantidadActual, 6);
+        assert.equal(b.cantidadActual, 3);
+        assert.equal(t.lineasVenta.length, 0);
+    });
+
+    await test('venta: productos manuales y escaneados se suman a la misma venta', async () => {
+        const { t, elements } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 5, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
+        t.inventario.push(a, b);
+
+        elements.get('selectRepuestoOrden').value = 'PROD-A';
+        t.alCambiarItemVenta();                 // manual: Bujía x1
+        elements.get('cantidadGastarOrden').value = '2';
+        t.calcTotalVenta();                     // manual: Bujía x2
+        await t.procesarCodigo('B1');           // escaneo: Aceite x1
+        assert.equal(t.lineasVenta.length, 2);
+        assert.equal(t.lineasVenta[0].cantidad, 2);
+        assert.equal(t.lineasVenta[1].itemId, 'PROD-B');
+
+        await t.procesarVentaManual();
+        assert.equal(t.ventas.length, 2);
+        assert.equal(a.cantidadActual, 3);
+        assert.equal(b.cantidadActual, 4);
+        assert.equal(t.lineasVenta.length, 0);
+    });
+
+    await test('impresión: la nota del carrito incluye todas las líneas vendidas', async () => {
+        const { t, prints } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 2, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
+        t.inventario.push(a, b);
+        t.agregarProductoACarrito(a);
+        t.agregarProductoACarrito(b);
+        await t.registrarVentaCarrito();
+        await t.imprimirNotaVenta(t.ventas[0].id);
+        assert.match(prints[0], /Bujía/);
+        assert.match(prints[0], /Aceite/);
+    });
+
+    await test('proforma: escanear el mismo producto suma cantidad en una sola línea', () => {
+        const { t } = boot();
+        const p = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        t.inventario.push(p);
+        t.agregarProductoAProforma(p);
+        t.agregarProductoAProforma(p);
+        assert.equal(t.lineasProforma.length, 1);
+        assert.equal(t.lineasProforma[0].cantidad, 2);
+    });
+
+    await test('excel: genera un .xlsx válido con estilos, totales y escape XML', async () => {
+        const { t, getExportedBlob } = boot();
+        t.inventario.push(
+            { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 3, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' },
+            { id: 'PROD-B', nombre: 'Filtro <"Aceite"> & más', cantidadActual: 2, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B2', foto: '' }
+        );
+        t.exportarExcel();
+        const blob = getExportedBlob();
+        assert.ok(blob, 'debe generar un blob');
+        assert.equal(blob.type, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        const buf = Buffer.from(await blob.arrayBuffer());
+        assert.equal(buf.slice(0, 4).toString('latin1'), 'PK\x03\x04');
+
+        const zip = leerZip(buf);
+        for (const nombre of ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml', 'xl/worksheets/sheet1.xml']) {
+            assert.ok(zip[nombre], 'falta ' + nombre);
+        }
+        assert.match(zip['xl/workbook.xml'], /<sheet name="Inventario"/);
+        assert.match(zip['xl/styles.xml'], /formatCode="&quot;Bs &quot;#,##0.00"/);
+        assert.match(zip['xl/styles.xml'], /formatCode="#,##0\.###"/);
+
+        const hoja = zip['xl/worksheets/sheet1.xml'];
+        assert.match(hoja, /showGridLines="0"/);
+        assert.match(hoja, /<pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"\/>/);
+        assert.match(hoja, /<autoFilter ref="A1:K3"\/>/);
+        assert.match(hoja, /<c r="A1" s="1" t="inlineStr"><is><t xml:space="preserve">Nombre<\/t><\/is><\/c>/);
+        assert.match(hoja, /<c r="K1" s="1" t="inlineStr"><is><t xml:space="preserve">Ganancia potencial<\/t><\/is><\/c>/);
+        // Fila 1: Bujía x3, compra 5, venta 8 → vc 15, vv 24, ganancia 9 (verde, fondo blanco)
+        assert.match(hoja, /<c r="A2" s="2" t="inlineStr"><is><t xml:space="preserve">Bujía<\/t><\/is><\/c>/);
+        assert.match(hoja, /<c r="B2" s="4"><v>3<\/v><\/c>/);
+        assert.match(hoja, /<c r="C2" s="6"><v>5<\/v><\/c>/);
+        assert.match(hoja, /<c r="I2" s="6"><v>15<\/v><\/c>/);
+        assert.match(hoja, /<c r="J2" s="6"><v>24<\/v><\/c>/);
+        assert.match(hoja, /<c r="K2" s="8"><v>9<\/v><\/c>/);
+        // Fila 2: banda clara (s 3/5/7), nombre escapado
+        assert.match(hoja, /<c r="A3" s="3" t="inlineStr"><is><t xml:space="preserve">Filtro &lt;&quot;Aceite&quot;&gt; &amp; más<\/t><\/is><\/c>/);
+        assert.match(hoja, /<c r="B3" s="5"><v>2<\/v><\/c>/);
+        assert.match(hoja, /<c r="K3" s="9"><v>20<\/v><\/c>/);
+        // TOTAL: cant 5, vc 35, vv 64, ganancia 29
+        assert.match(hoja, /<c r="A4" s="12" t="inlineStr"><is><t xml:space="preserve">TOTAL<\/t><\/is><\/c>/);
+        assert.match(hoja, /<c r="B4" s="13"><v>5<\/v><\/c>/);
+        assert.match(hoja, /<c r="I4" s="14"><v>35<\/v><\/c>/);
+        assert.match(hoja, /<c r="J4" s="14"><v>64<\/v><\/c>/);
+        assert.match(hoja, /<c r="K4" s="14"><v>29<\/v><\/c>/);
+    });
+
+    await test('excel: ganancia negativa usa estilo rojo', async () => {
+        const { t, getExportedBlob } = boot();
+        t.inventario.push({ id: 'PROD-C', nombre: 'Yerro', cantidadActual: 1, precioCompra: 10, precioVenta: 4, unidad: 'u.', categoria: 'X', ubicacion: 'Y', codigo: 'C1', foto: '' });
+        t.exportarExcel();
+        const zip = leerZip(Buffer.from(await getExportedBlob().arrayBuffer()));
+        assert.match(zip['xl/worksheets/sheet1.xml'], /<c r="K2" s="10"><v>-6<\/v><\/c>/);
+    });
+
+    await test('proforma: vista previa muestra los datos cargados sin emitirla', () => {
+        const { t, elements, swalCalls } = boot();
+        const p = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        t.inventario.push(p);
+
+        const modalAbierto = () => {
+            const m = elements.get('previewModal');
+            return !!(m && m.classList.contains('open'));
+        };
+
+        // Sin líneas avisa y no abre el modal.
+        t.vistaPreviaProforma();
+        assert.equal(modalAbierto(), false);
+        assert.ok(swalCalls.some(c => c.title === 'Proforma vacía'));
+
+        const setInput = (id, value) => {
+            if (!elements.has(id)) elements.set(id, { value: '', textContent: '', innerHTML: '', style: {}, disabled: false, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } });
+            elements.get(id).value = value;
+        };
+
+        t.agregarProductoAProforma(p, 2);
+        setInput('pfCliente', 'Juan Pérez');
+        setInput('pfContacto', '700 12345');
+        setInput('pfObs', 'Entrega en 3 días');
+        setInput('pfValidez', '5');
+        setInput('pfDescuento', '0');
+        t.vistaPreviaProforma();
+
+        assert.ok(modalAbierto(), 'debe abrir la vista previa');
+        const html = elements.get('previewFrame').srcdoc;
+        assert.match(html, /class="ticket"/);
+        assert.match(html, /Juan Pérez/);
+        assert.match(html, /Bujía/);
+        assert.match(html, /PF-0001/);
+        assert.match(html, /Entrega en 3 días/);
+        assert.match(html, /Válido por 5 día\(s\)/);
+        assert.match(html, /Bs 16[.,]00/); // 2 × 8
+        assert.equal(t.proformas.length, 0, 'la vista previa no emite la proforma');
+
+        t.cerrarVistaPrevia();
+        assert.equal(modalAbierto(), false);
+
+        // Con impresión en hoja carta usa el diseño de documento.
+        t.cfg.tamanoImpresion = 'carta';
+        t.vistaPreviaProforma();
+        assert.match(elements.get('previewFrame').srcdoc, /class="sheet"/);
+    });
+
+    console.log(`\n${passed} prueba(s) de humo pasaron.`);
+})().catch(err => {
+    console.error(err);
+    process.exit(1);
+});

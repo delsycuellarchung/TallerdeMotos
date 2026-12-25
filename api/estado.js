@@ -1,0 +1,416 @@
+'use strict';
+
+// GET  /api/estado -> datos completos del taller desde PostgreSQL (Neon).
+// POST /api/estado -> reemplaza los datos completos (transacción atómica).
+
+const { sql, enviar, leerCuerpo } = require('./_lib/auth-core');
+const { exigirSesion } = require('./_lib/auth-guard');
+
+const TIPOS_HISTORIAL = ['venta', 'stock', 'gasto', 'trabajo', 'proforma', 'sistema'];
+const ESTADOS_TRABAJO = ['Pendiente', 'Pagado', 'Cancelado'];
+
+const num = v => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0);
+const texto = v => (v === null || v === undefined ? '' : String(v));
+const iso = v => {
+    if (!v) return new Date().toISOString();
+    const d = new Date(v);
+    return isNaN(d) ? new Date().toISOString() : d.toISOString();
+};
+const dia = v => {
+    const s = texto(v).slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : new Date().toISOString().slice(0, 10);
+};
+const jsonArray = s => {
+    try { const a = JSON.parse(s || '[]'); return Array.isArray(a) ? a : []; } catch { return []; }
+};
+const bool = v => v === true || v === 'true' || v === 1 || v === '1';
+
+// ------------------------------------------------------------
+// Lectura
+// ------------------------------------------------------------
+async function leerEstado() {
+    const q = sql();
+    const [cfg, productos, servicios, trabajadores, proformas, items, ventas, trabajos, gastos, historial] = await Promise.all([
+        q`SELECT nombre, telefono, direccion, nit, tamano_impresion, proforma_n FROM configuracion_taller WHERE id = 1`,
+        q`SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto FROM productos ORDER BY creado_en`,
+        q`SELECT id, nombre, precio FROM servicios ORDER BY creado_en`,
+        q`SELECT id, nombre FROM trabajadores ORDER BY nombre`,
+        q`SELECT id, numero, fecha, validez_dias, cliente, contacto, observaciones, subtotal, desc_lineas, descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids FROM proformas ORDER BY fecha DESC`,
+        q`SELECT proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio FROM proforma_items ORDER BY proforma_id, orden`,
+        q`SELECT id, grupo_id, fecha, tipo, item_id, nombre, unidad, cantidad, precio_unit, descuento, descuento_tipo, descuento_monto, costo_unit, total, costo_total, cliente, proforma_numero FROM ventas ORDER BY fecha DESC`,
+        q`SELECT j.id, j.fecha, t.nombre AS empleado, j.descripcion, j.costo, j.estado, j.pct_trabajador, j.venta_id
+           FROM trabajos j LEFT JOIN trabajadores t ON t.id = j.trabajador_id ORDER BY j.fecha DESC`,
+        q`SELECT id, fecha, concepto, categoria, monto, nota FROM gastos ORDER BY fecha DESC`,
+        q`SELECT id, fecha, tipo, detalle, monto FROM historial ORDER BY fecha DESC`
+    ]);
+
+    const itemsPorProforma = new Map();
+    for (const it of items) {
+        const lista = itemsPorProforma.get(it.proforma_id) || [];
+        lista.push({
+            itemId: it.item_id,
+            nombre: it.nombre,
+            unidad: it.unidad,
+            cantidad: num(it.cantidad),
+            precio: num(it.precio),
+            descuentoMonto: num(it.descuento_monto),
+            costoUnit: num(it.costo_unit),
+            esServicio: !!it.es_servicio
+        });
+        itemsPorProforma.set(it.proforma_id, lista);
+    }
+
+    const c = cfg[0] || {};
+    return {
+        cfg: {
+            nombre: c.nombre || 'Taller de Motos',
+            telefono: c.telefono || '',
+            direccion: c.direccion || '',
+            nit: c.nit || '',
+            tamanoImpresion: c.tamano_impresion === 'carta' ? 'carta' : '80mm',
+            proformaN: num(c.proforma_n)
+        },
+        inventario: productos.map(p => ({
+            id: p.id,
+            nombre: p.nombre,
+            cantidadActual: num(p.cantidad_actual),
+            unidad: p.unidad,
+            precioCompra: num(p.precio_compra),
+            precioVenta: num(p.precio_venta),
+            categoria: p.categoria,
+            ubicacion: p.ubicacion,
+            codigo: p.codigo,
+            foto: p.foto || ''
+        })),
+        servicios: servicios.map(s => ({ id: s.id, nombre: s.nombre, precio: num(s.precio) })),
+        trabajadores: trabajadores.map(t => ({ id: t.id, nombre: t.nombre })),
+        proformas: proformas.map(pf => {
+            const total = num(pf.total);
+            const item = {
+                id: pf.id,
+                numero: pf.numero,
+                fecha: iso(pf.fecha),
+                validez: num(pf.validez_dias) || 7,
+                cliente: pf.cliente,
+                contacto: pf.contacto,
+                obs: pf.observaciones,
+                items: itemsPorProforma.get(pf.id) || [],
+                subtotal: num(pf.subtotal),
+                descLineas: num(pf.desc_lineas),
+                descuento: num(pf.monto_desc),
+                montoDesc: num(pf.monto_desc),
+                descuentoPct: num(pf.descuento_pct),
+                descuentoTotal: num(pf.descuento_total),
+                total,
+                ventaIds: jsonArray(pf.venta_ids)
+            };
+            if (pf.convertida) item.convertida = true;
+            if (pf.convertida_en) item.convertidaEn = iso(pf.convertida_en);
+            if (pf.anulada) item.anulada = true;
+            if (num(pf.anuladas) > 0) item.anuladas = num(pf.anuladas);
+            return item;
+        }),
+        ventas: ventas.map(v => ({
+            id: v.id,
+            grupoId: v.grupo_id || null,
+            fecha: iso(v.fecha),
+            tipo: v.tipo,
+            itemId: v.item_id,
+            nombre: v.nombre,
+            unidad: v.unidad,
+            cantidad: num(v.cantidad),
+            precioUnit: num(v.precio_unit),
+            descuento: num(v.descuento),
+            descuentoTipo: v.descuento_tipo,
+            descuentoMonto: num(v.descuento_monto),
+            costoUnit: num(v.costo_unit),
+            total: num(v.total),
+            costoTotal: num(v.costo_total),
+            cliente: v.cliente,
+            proforma: v.proforma_numero || undefined
+        })),
+        trabajos: trabajos.map(j => ({
+            id: j.id,
+            fecha: iso(j.fecha),
+            empleado: j.empleado || '',
+            descripcion: j.descripcion,
+            costo: num(j.costo),
+            estado: j.estado,
+            pctTrabajador: num(j.pct_trabajador),
+            ventaId: j.venta_id || undefined
+        })),
+        gastos: gastos.map(g => ({
+            id: g.id,
+            fecha: String(g.fecha instanceof Date ? g.fecha.toISOString().slice(0, 10) : g.fecha).slice(0, 10),
+            concepto: g.concepto,
+            categoria: g.categoria,
+            monto: num(g.monto),
+            nota: g.nota
+        })),
+        historial: historial.map(h => ({
+            id: h.id,
+            fecha: iso(h.fecha),
+            tipo: h.tipo,
+            detalle: h.detalle,
+            monto: h.monto === null || h.monto === undefined ? null : num(h.monto)
+        }))
+    };
+}
+
+// ------------------------------------------------------------
+// Escritura: reemplaza todo el estado en una transacción
+// ------------------------------------------------------------
+function preparar(datos) {
+    const inventario = Array.isArray(datos.inventario) ? datos.inventario : [];
+    const servicios = Array.isArray(datos.servicios) ? datos.servicios : [];
+    const ventas = Array.isArray(datos.ventas) ? datos.ventas : [];
+    const gastos = Array.isArray(datos.gastos) ? datos.gastos : [];
+    const trabajos = Array.isArray(datos.trabajos) ? datos.trabajos : [];
+    let trabajadores = (Array.isArray(datos.trabajadores) ? datos.trabajadores : [])
+        .map(t => ({ id: texto(t.id), nombre: texto(t.nombre).trim() }))
+        .filter(t => t.nombre);
+    const historial = Array.isArray(datos.historial) ? datos.historial : [];
+    const proformas = Array.isArray(datos.proformas) ? datos.proformas : [];
+    const cfg = datos.cfg && typeof datos.cfg === 'object' ? datos.cfg : {};
+
+    // Productos: el código es único y no nulo en la base.
+    const codigos = new Set();
+    const productos = inventario.map(p => {
+        let cod = texto(p.codigo).trim();
+        if (!cod) cod = 'SIN-' + texto(p.id).slice(-8);
+        let candidato = cod, n = 2;
+        while (codigos.has(candidato.toLowerCase())) candidato = cod + '-' + (n++);
+        codigos.add(candidato.toLowerCase());
+        return {
+            id: texto(p.id),
+            nombre: texto(p.nombre) || 'Producto',
+            cantidad_actual: num(p.cantidadActual),
+            unidad: texto(p.unidad) || 'u.',
+            precio_compra: num(p.precioCompra),
+            precio_venta: num(p.precioVenta),
+            categoria: texto(p.categoria) || 'Mecánica',
+            ubicacion: texto(p.ubicacion) || 'Sin asignar',
+            codigo: candidato,
+            foto: texto(p.foto)
+        };
+    });
+
+    // Trabajadores: nombre único; también se agregan los que aparecen en trabajos.
+    const nombres = new Set();
+    trabajadores.forEach(t => {
+        let nombre = t.nombre, i = 2;
+        while (nombres.has(nombre.toLowerCase())) nombre = t.nombre + ' ' + (i++);
+        t.nombre = nombre;
+        nombres.add(nombre.toLowerCase());
+    });
+    const porNombre = new Map(trabajadores.map(t => [t.nombre.toLowerCase(), t.id]));
+    const idPorEmpleado = nombre => {
+        const clave = texto(nombre).trim().toLowerCase();
+        if (!clave) return trabajadores.length ? trabajadores[0].id : null;
+        if (porNombre.has(clave)) return porNombre.get(clave);
+        const id = 'EMP-' + Math.random().toString(36).slice(2, 10);
+        trabajadores.push({ id, nombre: texto(nombre).trim() });
+        porNombre.set(clave, id);
+        return id;
+    };
+
+    const numerosProforma = new Set(proformas.map(pf => texto(pf.numero)));
+
+    const pfRows = proformas.map(pf => ({
+        id: texto(pf.id),
+        numero: texto(pf.numero),
+        fecha: iso(pf.fecha),
+        validez_dias: Math.max(1, Math.round(num(pf.validez)) || 7),
+        cliente: texto(pf.cliente) || 'Sin cliente',
+        contacto: texto(pf.contacto),
+        observaciones: texto(pf.obs),
+        subtotal: num(pf.subtotal),
+        desc_lineas: Math.max(0, num(pf.descLineas)),
+        descuento_pct: Math.min(100, Math.max(0, num(pf.descuentoPct))),
+        monto_desc: Math.max(0, num(pf.montoDesc != null ? pf.montoDesc : pf.descuento)),
+        descuento_total: Math.max(0, num(pf.descuentoTotal)),
+        total: num(pf.total),
+        convertida: bool(pf.convertida),
+        convertida_en: pf.convertidaEn ? iso(pf.convertidaEn) : null,
+        anulada: bool(pf.anulada),
+        anuladas: Math.max(0, Math.round(num(pf.anuladas))),
+        venta_ids: JSON.stringify(Array.isArray(pf.ventaIds) ? pf.ventaIds : [])
+    }));
+
+    const itemRows = [];
+    proformas.forEach(pf => {
+        (Array.isArray(pf.items) ? pf.items : []).forEach((it, i) => {
+            if (num(it.cantidad) <= 0) return;
+            itemRows.push({
+                proforma_id: texto(pf.id),
+                orden: i + 1,
+                item_id: texto(it.itemId),
+                nombre: texto(it.nombre) || 'Ítem',
+                unidad: texto(it.unidad),
+                cantidad: num(it.cantidad),
+                precio: Math.max(0, num(it.precio)),
+                descuento_monto: Math.max(0, num(it.descuentoMonto)),
+                costo_unit: Math.max(0, num(it.costoUnit)),
+                es_servicio: bool(it.esServicio)
+            });
+        });
+    });
+
+    const ventaRows = ventas
+        .filter(v => num(v.cantidad) > 0)
+        .map(v => ({
+            id: texto(v.id),
+            grupo_id: v.grupoId ? texto(v.grupoId) : null,
+            fecha: iso(v.fecha),
+            tipo: v.tipo === 'servicio' ? 'servicio' : 'producto',
+            item_id: v.itemId ? texto(v.itemId) : null,
+            nombre: texto(v.nombre) || 'Venta',
+            unidad: texto(v.unidad),
+            cantidad: num(v.cantidad),
+            precio_unit: Math.max(0, num(v.precioUnit)),
+            descuento: Math.max(0, num(v.descuento)),
+            descuento_tipo: v.descuentoTipo === 'porcentaje' ? 'porcentaje' : 'monto',
+            descuento_monto: Math.max(0, num(v.descuentoMonto)),
+            costo_unit: Math.max(0, num(v.costoUnit)),
+            total: num(v.total),
+            costo_total: Math.max(0, num(v.costoTotal)),
+            cliente: texto(v.cliente),
+            proforma_numero: v.proforma && numerosProforma.has(v.proforma) ? texto(v.proforma) : null
+        }));
+
+    const trabajoRows = trabajos.map(j => ({
+        id: texto(j.id),
+        fecha: iso(j.fecha),
+        trabajador_id: idPorEmpleado(j.empleado),
+        descripcion: texto(j.descripcion) || 'Trabajo',
+        costo: Math.max(0, num(j.costo)),
+        estado: ESTADOS_TRABAJO.includes(j.estado) ? j.estado : 'Pendiente',
+        pct_trabajador: Math.min(100, Math.max(0, num(j.pctTrabajador))),
+        venta_id: j.ventaId ? texto(j.ventaId) : null
+    })).filter(j => j.trabajador_id);
+
+    const gastoRows = gastos
+        .filter(g => num(g.monto) > 0)
+        .map(g => ({
+            id: texto(g.id),
+            fecha: dia(g.fecha),
+            concepto: texto(g.concepto) || 'Gasto',
+            categoria: texto(g.categoria),
+            monto: num(g.monto),
+            nota: texto(g.nota)
+        }));
+
+    const historialRows = historial.map(h => ({
+        id: texto(h.id),
+        fecha: iso(h.fecha),
+        tipo: TIPOS_HISTORIAL.includes(h.tipo) ? h.tipo : 'sistema',
+        detalle: texto(h.detalle),
+        monto: h.monto === null || h.monto === undefined ? null : num(h.monto)
+    }));
+
+    return {
+        productos, servicios, trabajadores, pfRows, itemRows, ventaRows, trabajoRows, gastoRows, historialRows,
+        cfg: {
+            nombre: texto(cfg.nombre).trim() || 'Taller de Motos',
+            telefono: texto(cfg.telefono).trim(),
+            direccion: texto(cfg.direccion).trim(),
+            nit: texto(cfg.nit).trim(),
+            tamano: cfg.tamanoImpresion === 'carta' ? 'carta' : '80mm',
+            proforma_n: Math.max(0, Math.round(num(cfg.proformaN)))
+        }
+    };
+}
+
+async function guardarEstado(datos) {
+    const d = preparar(datos || {});
+    const q = sql();
+    const J = v => JSON.stringify(v);
+
+    await q.transaction(tx => [
+        tx`DELETE FROM proforma_items`,
+        tx`DELETE FROM trabajos`,
+        tx`DELETE FROM ventas`,
+        tx`DELETE FROM proformas`,
+        tx`DELETE FROM productos`,
+        tx`DELETE FROM servicios`,
+        tx`DELETE FROM trabajadores`,
+        tx`DELETE FROM gastos`,
+        tx`DELETE FROM historial`,
+
+        tx`INSERT INTO productos (id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto)
+           SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto
+           FROM jsonb_to_recordset(${J(d.productos)}::jsonb) AS x(id text, nombre text, cantidad_actual numeric, unidad text,
+             precio_compra numeric, precio_venta numeric, categoria text, ubicacion text, codigo text, foto text)`,
+
+        tx`INSERT INTO servicios (id, nombre, precio)
+           SELECT id, nombre, precio FROM jsonb_to_recordset(${J(d.servicios)}::jsonb) AS x(id text, nombre text, precio numeric)`,
+
+        tx`INSERT INTO trabajadores (id, nombre)
+           SELECT id, nombre FROM jsonb_to_recordset(${J(d.trabajadores)}::jsonb) AS x(id text, nombre text)`,
+
+        tx`INSERT INTO proformas (id, numero, fecha, validez_dias, cliente, contacto, observaciones, subtotal, desc_lineas,
+               descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids)
+           SELECT id, numero, fecha, validez_dias, cliente, contacto, observaciones, subtotal, desc_lineas,
+               descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids
+           FROM jsonb_to_recordset(${J(d.pfRows)}::jsonb) AS x(id text, numero text, fecha timestamptz, validez_dias integer,
+             cliente text, contacto text, observaciones text, subtotal numeric, desc_lineas numeric, descuento_pct numeric,
+             monto_desc numeric, descuento_total numeric, total numeric, convertida boolean, convertida_en timestamptz,
+             anulada boolean, anuladas integer, venta_ids text)`,
+
+        tx`INSERT INTO proforma_items (proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio)
+           SELECT proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio
+           FROM jsonb_to_recordset(${J(d.itemRows)}::jsonb) AS x(proforma_id text, orden integer, item_id text, nombre text,
+             unidad text, cantidad numeric, precio numeric, descuento_monto numeric, costo_unit numeric, es_servicio boolean)`,
+
+        tx`INSERT INTO ventas (id, grupo_id, fecha, tipo, item_id, nombre, unidad, cantidad, precio_unit, descuento,
+               descuento_tipo, descuento_monto, costo_unit, total, costo_total, cliente, proforma_numero)
+           SELECT id, grupo_id, fecha, tipo, item_id, nombre, unidad, cantidad, precio_unit, descuento,
+               descuento_tipo, descuento_monto, costo_unit, total, costo_total, cliente, proforma_numero
+           FROM jsonb_to_recordset(${J(d.ventaRows)}::jsonb) AS x(id text, grupo_id text, fecha timestamptz, tipo text,
+             item_id text, nombre text, unidad text, cantidad numeric, precio_unit numeric, descuento numeric,
+             descuento_tipo text, descuento_monto numeric, costo_unit numeric, total numeric, costo_total numeric,
+             cliente text, proforma_numero text)`,
+
+        tx`INSERT INTO trabajos (id, fecha, trabajador_id, descripcion, costo, estado, pct_trabajador, venta_id)
+           SELECT id, fecha, trabajador_id, descripcion, costo, estado, pct_trabajador, venta_id
+           FROM jsonb_to_recordset(${J(d.trabajoRows)}::jsonb) AS x(id text, fecha timestamptz, trabajador_id text,
+             descripcion text, costo numeric, estado text, pct_trabajador numeric, venta_id text)`,
+
+        tx`INSERT INTO gastos (id, fecha, concepto, categoria, monto, nota)
+           SELECT id, fecha, concepto, categoria, monto, nota
+           FROM jsonb_to_recordset(${J(d.gastoRows)}::jsonb) AS x(id text, fecha date, concepto text, categoria text,
+             monto numeric, nota text)`,
+
+        tx`INSERT INTO historial (id, fecha, tipo, detalle, monto)
+           SELECT id, fecha, tipo, detalle, monto
+           FROM jsonb_to_recordset(${J(d.historialRows)}::jsonb) AS x(id text, fecha timestamptz, tipo text, detalle text, monto numeric)`,
+
+        tx`UPDATE configuracion_taller
+           SET nombre = ${d.cfg.nombre}, telefono = ${d.cfg.telefono}, direccion = ${d.cfg.direccion}, nit = ${d.cfg.nit},
+               tamano_impresion = ${d.cfg.tamano}, proforma_n = ${d.cfg.proforma_n}, actualizado_en = now()
+           WHERE id = 1`
+    ]);
+}
+
+module.exports = async function handler(req, res) {
+    // Solo usuarios con sesión activa de Neon Auth pueden leer o guardar los datos.
+    const usuario = await exigirSesion(req, res);
+    if (!usuario) return;
+    if (req.method === 'GET') {
+        try {
+            return enviar(res, 200, await leerEstado());
+        } catch (e) {
+            return enviar(res, 500, { error: 'No se pudo leer la base de datos.' });
+        }
+    }
+    if (req.method === 'POST') {
+        try {
+            const cuerpo = await leerCuerpo(req);
+            await guardarEstado(cuerpo);
+            return enviar(res, 200, { ok: true });
+        } catch (e) {
+            return enviar(res, 500, { error: String((e && e.message) || e) });
+        }
+    }
+    return enviar(res, 405, { error: 'Método no permitido' });
+};

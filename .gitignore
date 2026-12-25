@@ -1,0 +1,12 @@
+.neon
+node_modules/
+.env.local
+
+.vercel
+.env*
+auth-config.js
+
+.freepi/
+.codegraph/
+.atl/
+.agents/

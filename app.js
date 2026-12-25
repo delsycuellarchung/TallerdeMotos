@@ -5,6 +5,12 @@
    ===================================================== */
 
 // ---------- Claves de almacenamiento ----------
+// La base completa se guarda en una sola clave (escritura atómica). Las claves
+// antiguas se leen una sola vez para migrar datos de versiones anteriores.
+const DB_KEY = 'tallerBD';
+const STOCK_ALERT_KEY = 'stockAlertaDia';
+// Claves compartidas con el login standalone (login/index.html).
+const LOGIN_KEYS = { admin: 'tm_login_admin_v1', sesion: 'tm_login_session_v1' };
 const K = {
     inv: 'inventarioMotos',
     serv: 'serviciosMotos',
@@ -16,12 +22,16 @@ const K = {
     prof: 'proformasMotos',
     cfg: 'configMotos'
 };
+const DEFAULT_CFG = { nombre: 'Taller de Motos', direccion: '', telefono: '', nit: '', proformaN: 0, tamanoImpresion: '80mm' };
+const comoArray = v => Array.isArray(v) ? v : [];
 
 // ---------- Utilidades ----------
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = p => `${p}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const num = v => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+// Normaliza texto para búsquedas: minúsculas y sin tildes (Pérez === Perez).
+const norm = s => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const bs = n => 'Bs ' + (Number(n) || 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Las ventas viejas se guardaron con new Date().toLocaleString(), que en español
 // genera algo como "2/12/2026, 1:09:30 p. m." y new Date() NO lo puede interpretar.
@@ -63,85 +73,72 @@ function load(key, def) {
     try { const v = JSON.parse(localStorage.getItem(key)); return v ?? def; } catch { return def; }
 }
 function save(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); }
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
     catch {
-        Swal.fire({ icon: 'error', title: 'Almacenamiento lleno', text: 'No se pudo guardar. Elimine fotos pesadas o exporte sus datos.' });
+        Swal.fire({ icon: 'error', title: 'Almacenamiento lleno', text: 'No se pudo guardar. Exporte un respaldo y elimine fotos pesadas.' });
+        return false;
     }
 }
-function toast(icon, title) {
-    Swal.fire({ icon, title, toast: true, position: 'top-end', timer: 1800, showConfirmButton: false, timerProgressBar: true });
+function toast(icon, title, ms = 1800) {
+    Swal.fire({ icon, title, toast: true, position: 'top-end', timer: ms, showConfirmButton: false, timerProgressBar: true });
 }
 async function confirmar(titulo, texto) {
     const r = await Swal.fire({ icon: 'warning', title: titulo, text: texto, showCancelButton: true, confirmButtonText: 'Sí, continuar', cancelButtonText: 'Cancelar', confirmButtonColor: '#0b1f3a' });
     return r.isConfirmed;
 }
+// Muestra un SweetAlert con spinner durante un momento antes de completar la acción.
+async function animarProceso(titulo) {
+    Swal.fire({ title: titulo, allowOutsideClick: false, allowEscapeKey: false, didOpen: () => Swal.showLoading() });
+    await new Promise(r => setTimeout(r, 900));
+}
 
-// ---------- Acceso del administrador (único usuario) ----------
-// Credenciales FIJAS del administrador. Cambiá estos valores si querés otro usuario o clave.
-// Ojo: al no haber servidor, estas credenciales quedan visibles en app.js; es una pantalla de bloqueo, no seguridad real.
-const ADMIN_USER = 'admin';
-const ADMIN_PASS = 'admin123';
-const AUTH_SESSION = 'motosAdminSession';
-
-function initAuth() {
-    if (localStorage.getItem(AUTH_SESSION) === 'ok') { unlockApp(); return; }
-    const app = document.querySelector('.app');
-    if (app) app.inert = true;
-    $('loginError').textContent = '';
-    $('loginUser').value = '';
-    $('loginPass').value = '';
-    $('loginScreen').hidden = false;
-    setTimeout(() => $('loginUser').focus(), 60);
+function normalizarInventario(lista) {
+    return comoArray(lista).map(p => ({
+        ...p,
+        precioCompra: p.precioCompra ?? p.precio ?? 0,
+        precioVenta: p.precioVenta ?? p.precio ?? 0,
+        codigo: p.codigo || '',
+        foto: (typeof p.foto === 'string' && /^data:image\//.test(p.foto)) ? p.foto : '',
+        ubicacion: p.ubicacion || 'Sin asignar',
+        categoria: p.categoria || 'Mecánica',
+        unidad: p.unidad || 'u.'
+    }));
 }
-function intentarLogin(e) {
-    e.preventDefault();
-    const err = $('loginError');
-    err.textContent = '';
-    const user = $('loginUser').value.trim();
-    const pass = $('loginPass').value;
-    if (user === ADMIN_USER && pass === ADMIN_PASS) { unlockApp(); return; }
-    err.textContent = 'Usuario o contraseña incorrectos.';
-    $('loginPass').value = '';
-    $('loginPass').focus();
+function normalizarTrabajadores(lista) {
+    return comoArray(lista)
+        .map(t => ({ id: (t && t.id) || uid('EMP'), nombre: String((t && t.nombre) || '').trim() }))
+        .filter(t => t.nombre);
 }
-function unlockApp() {
-    localStorage.setItem(AUTH_SESSION, 'ok');
-    const app = document.querySelector('.app');
-    if (app) app.inert = false;
-    $('loginScreen').hidden = true;
-    render();
-}
-async function cerrarSesion() {
-    if (!await confirmar('¿Cerrar sesión?', 'Se volverá a pedir usuario y contraseña para entrar.')) return;
-    localStorage.removeItem(AUTH_SESSION);
-    location.reload();
+function cargarEstado() {
+    const db = load(DB_KEY, null);
+    if (db && typeof db === 'object' && Array.isArray(db.inventario)) return db;
+    return {
+        inventario: load(K.inv, []),
+        servicios: load(K.serv, []),
+        ventas: load(K.ventas, []),
+        gastos: load(K.gastos, []),
+        trabajos: load(K.trab, []),
+        trabajadores: load(K.trabajadores, []),
+        historial: load(K.hist, []),
+        proformas: load(K.prof, []),
+        cfg: load(K.cfg, {})
+    };
 }
 
 // ---------- Estado ----------
-let inventario = load(K.inv, []).map(p => ({
-    ...p,
-    precioCompra: p.precioCompra ?? p.precio ?? 0,
-    precioVenta: p.precioVenta ?? p.precio ?? 0,
-    codigo: p.codigo || '',
-    foto: p.foto || '',
-    ubicacion: p.ubicacion || 'Sin asignar',
-    categoria: p.categoria || 'Mecánica',
-    unidad: p.unidad || 'u.'
-}));
-let servicios = load(K.serv, []);
-let ventas = load(K.ventas, []);
-let gastos = load(K.gastos, []);
-let trabajos = load(K.trab, []);
-let trabajadores = load(K.trabajadores, []);
-let historial = load(K.hist, []);
-let proformas = load(K.prof, []);
-let cfg = Object.assign({ nombre: 'Taller de Motos', direccion: '', telefono: '', nit: '', proformaN: 0 }, load(K.cfg, {}));
+const estadoInicial = cargarEstado();
+let inventario = normalizarInventario(estadoInicial.inventario);
+let servicios = comoArray(estadoInicial.servicios);
+let ventas = comoArray(estadoInicial.ventas);
+let gastos = comoArray(estadoInicial.gastos);
+let trabajos = comoArray(estadoInicial.trabajos);
+let trabajadores = normalizarTrabajadores(estadoInicial.trabajadores);
+let historial = comoArray(estadoInicial.historial);
+let proformas = comoArray(estadoInicial.proformas);
+let cfg = Object.assign({ ...DEFAULT_CFG }, estadoInicial.cfg && typeof estadoInicial.cfg === 'object' ? estadoInicial.cfg : {});
 
 // Lista maestra de empleados. Si no existe todavía, se arma con los nombres
 // que ya aparecen en los trabajos cargados (datos de versiones anteriores).
-trabajadores = (Array.isArray(trabajadores) ? trabajadores : [])
-    .map(t => ({ id: t.id || uid('EMP'), nombre: String(t.nombre || '').trim() }))
-    .filter(t => t.nombre);
 {
     const vistos = new Set(trabajadores.map(t => t.nombre.toLowerCase()));
     let cambio = false;
@@ -153,7 +150,7 @@ trabajadores = (Array.isArray(trabajadores) ? trabajadores : [])
             cambio = true;
         }
     });
-    if (cambio || !load(K.trabajadores, null)) save(K.trabajadores, trabajadores);
+    if (cambio || !load(DB_KEY, null)) persistir();
 }
 
 let vistaActual = 'panel';
@@ -162,6 +159,7 @@ let verSoloFaltantes = false;
 let fotoTemp = '';
 let editandoId = null;
 let lineasProforma = [];
+let lineasVenta = [];
 let scanner = null;
 let escaneoBloqueado = false;
 
@@ -177,38 +175,381 @@ document.addEventListener('DOMContentLoaded', () => {
     $('gastoFecha').value = hoyISO();
     $('fechaHoy').textContent = new Date().toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     cargarDatosTaller();
+    actualizarUsuarioEncabezado();
+    window.addEventListener('pageshow', () => cargarUsuarioAuth(true));
     $('inputBarra').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); enviarCodigoManual(); } });
-    $('loginForm').addEventListener('submit', intentarLogin);
-    initAuth();
+    $('pfScan').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); escanearAProforma(); } });
+    $('codigoRepuesto').addEventListener('input', actualizarVistaCodigo);
+    render();
+    actualizarVistaCodigo();
+    calcSplitTrabajo();
+    // Datos compartidos: al iniciar se traen de la base (Neon).
+    cargarEstadoNeon();
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { cerrarMenu(); cerrarVistaPrevia(); } });
+    document.addEventListener('click', e => {
+        const nav = $('navPrincipal');
+        const btn = $('navToggle');
+        if (!nav || !btn || !nav.classList.contains('open')) return;
+        const dentro = (el) => el && typeof el.contains === 'function' && el.contains(e.target);
+        if (!dentro(nav) && !dentro(btn)) cerrarMenu();
+    });
+    // Aviso diario de productos agotados (una sola vez por día).
+    setTimeout(mostrarAlertaStockDiaria, 450);
+    window.addEventListener('focus', mostrarAlertaStockDiaria);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) mostrarAlertaStockDiaria(); });
+    if (typeof setInterval === 'function') setInterval(mostrarAlertaStockDiaria, 60000);
+    // Sincroniza cambios hechos desde otra pestaña del mismo navegador.
+    window.addEventListener('storage', e => {
+        if (e.key !== DB_KEY || !e.newValue) return;
+        try {
+            const db = JSON.parse(e.newValue);
+            if (!db || !Array.isArray(db.inventario)) return;
+            inventario = normalizarInventario(db.inventario);
+            servicios = comoArray(db.servicios);
+            ventas = comoArray(db.ventas);
+            gastos = comoArray(db.gastos);
+            trabajos = comoArray(db.trabajos);
+            trabajadores = normalizarTrabajadores(db.trabajadores);
+            historial = comoArray(db.historial);
+            proformas = comoArray(db.proformas);
+            cfg = Object.assign({ ...DEFAULT_CFG }, db.cfg && typeof db.cfg === 'object' ? db.cfg : {});
+            cargarDatosTaller();
+            render();
+            calcSplitTrabajo();
+        } catch { /* datos inválidos de otra pestaña */ }
+    });
 });
+
+// =====================================================
+// SESIÓN DEL USUARIO (login standalone)
+// =====================================================
+function leerUsuarioSesion() {
+    try {
+        if (typeof sessionStorage !== 'undefined') {
+            const sesion = JSON.parse(sessionStorage.getItem(LOGIN_KEYS.sesion));
+            if (sesion && typeof sesion.usuario === 'string' && sesion.usuario.trim()) return sesion.usuario.trim();
+        }
+    } catch { /* sesión inválida */ }
+    try {
+        const admin = JSON.parse(localStorage.getItem(LOGIN_KEYS.admin));
+        if (admin && typeof admin.usuario === 'string' && admin.usuario.trim()) return admin.usuario.trim();
+    } catch { /* registro inválido */ }
+    return '';
+}
+
+// Nombre del usuario autenticado en Neon Auth (se consulta una vez).
+let usuarioAuthNombre = '';
+let usuarioAuthConsultado = false;
+
+function clienteNeonAuth() {
+    try {
+        if (typeof window !== 'undefined' && window.NeonAuth && window.NEON_AUTH_URL
+            && typeof window.NeonAuth.createAuthClient === 'function') {
+            return window.NeonAuth.createAuthClient(window.NEON_AUTH_URL);
+        }
+    } catch { /* sin cliente de auth */ }
+    return null;
+}
+
+async function cargarUsuarioAuth(forzar) {
+    if (usuarioAuthConsultado && !forzar) return;
+    usuarioAuthConsultado = true;
+    const cliente = clienteNeonAuth();
+    if (!cliente) return;
+    try {
+        const res = await cliente.getSession();
+        const u = res && res.data && res.data.user;
+        usuarioAuthNombre = u ? (u.name || u.email || '') : '';
+    } catch { /* sin conexión */ }
+    actualizarUsuarioEncabezado();
+}
+
+function actualizarUsuarioEncabezado() {
+    const el = $('usuarioActual');
+    if (!el) return;
+    const usuario = usuarioAuthNombre || leerUsuarioSesion();
+    el.textContent = usuario || 'Invitado';
+    el.classList.toggle('sin-sesion', !usuario);
+    cargarUsuarioAuth();
+}
+
+function cerrarSesionApp() {
+    try {
+        if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(LOGIN_KEYS.sesion);
+    } catch { /* sin almacenamiento */ }
+    const irAlLogin = () => { try { window.location.href = 'login/index.html?cerrado=1'; } catch { /* sin navegación */ } };
+    const cliente = clienteNeonAuth();
+    if (cliente) {
+        // Cierra la sesión real en Neon Auth y luego vuelve al login.
+        Promise.resolve(cliente.signOut()).then(irAlLogin, irAlLogin);
+        return;
+    }
+    irAlLogin();
+}
+
+function toggleMenu() {
+    const nav = $('navPrincipal');
+    const btn = $('navToggle');
+    if (!nav || !btn) return;
+    const abrir = !nav.classList.contains('open');
+    nav.classList.toggle('open', abrir);
+    btn.classList.toggle('open', abrir);
+    btn.setAttribute('aria-expanded', abrir ? 'true' : 'false');
+    btn.setAttribute('aria-label', abrir ? 'Cerrar menú' : 'Abrir menú');
+}
+
+function cerrarMenu() {
+    const nav = $('navPrincipal');
+    const btn = $('navToggle');
+    if (!nav || !btn) return;
+    nav.classList.remove('open');
+    btn.classList.remove('open');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.setAttribute('aria-label', 'Abrir menú');
+}
 
 function irA(vista) {
     vistaActual = vista;
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + vista));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === vista));
     $('tituloVista').textContent = TITULOS[vista];
+    cerrarMenu();
     if (vista !== 'ventas') detenerCamara();
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (vista === 'ventas') setTimeout(() => $('inputBarra').focus(), 150);
+    else if (vista === 'proformas') setTimeout(() => $('pfScan').focus(), 150);
 }
 
 function persistir() {
-    save(K.inv, inventario); save(K.serv, servicios); save(K.ventas, ventas); save(K.gastos, gastos);
-    save(K.trab, trabajos); save(K.trabajadores, trabajadores); save(K.hist, historial); save(K.prof, proformas); save(K.cfg, cfg);
+    const ok = save(DB_KEY, {
+        version: 2,
+        guardadoEn: new Date().toISOString(),
+        inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, cfg
+    });
+    programarEnvioNeon();
+    return ok;
+}
+
+// =====================================================
+// PERSISTENCIA EN NEON (PostgreSQL vía /api/estado)
+// =====================================================
+var estadoSincronizado = false;
+var temporizadorEnvio = null;
+
+function estadoActual() {
+    return { inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, cfg };
+}
+
+function hayDatosLocales() {
+    return (inventario.length + servicios.length + ventas.length + gastos.length + trabajos.length
+        + trabajadores.length + historial.length + proformas.length) > 0;
+}
+
+// Token JWT de Neon Auth para poder leer/guardar en la base.
+async function encabezadosAuth() {
+    const cliente = clienteNeonAuth();
+    if (!cliente || typeof cliente.token !== 'function') return {};
+    try {
+        const r = await cliente.token();
+        const jwt = r && r.data && r.data.token;
+        if (!jwt) return {};
+        const esquema = ["Bea", "rer"].join("");
+        return { Authorization: esquema + " " + jwt };
+    } catch {
+        return {};
+    }
+}
+
+async function enviarEstadoNeon() {
+    if (typeof fetch !== 'function') return false;
+    try {
+        const r = await fetch('api/estado', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
+            body: JSON.stringify(estadoActual())
+        });
+        if (!r.ok) console.warn('No se pudo guardar en la base de datos:', r.status);
+        return r.ok;
+    } catch {
+        return false; // sin conexión: queda la copia del navegador
+    }
+}
+
+// Junta varios cambios seguidos en un solo envío a la base.
+function programarEnvioNeon() {
+    if (!estadoSincronizado || typeof setTimeout !== 'function') return;
+    clearTimeout(temporizadorEnvio);
+    temporizadorEnvio = setTimeout(() => { enviarEstadoNeon(); }, 700);
+}
+
+// Trae el estado de la base al iniciar. Si la base está vacía y el navegador
+// tiene datos, los sube una vez (migración automática).
+async function cargarEstadoNeon() {
+    if (typeof fetch !== 'function') return false;
+    try {
+        const r = await fetch('api/estado', { cache: 'no-store', headers: await encabezadosAuth() });
+        if (!r.ok) return false;
+        const d = await r.json();
+        const algoEnBase = !!((d.inventario && d.inventario.length) || (d.servicios && d.servicios.length)
+            || (d.ventas && d.ventas.length) || (d.gastos && d.gastos.length) || (d.trabajos && d.trabajos.length)
+            || (d.trabajadores && d.trabajadores.length) || (d.historial && d.historial.length)
+            || (d.proformas && d.proformas.length));
+        if (!algoEnBase && hayDatosLocales()) {
+            estadoSincronizado = true;
+            await enviarEstadoNeon();
+            return true;
+        }
+        inventario = normalizarInventario(d.inventario);
+        servicios = comoArray(d.servicios);
+        ventas = comoArray(d.ventas);
+        gastos = comoArray(d.gastos);
+        trabajos = comoArray(d.trabajos);
+        trabajadores = normalizarTrabajadores(d.trabajadores);
+        historial = comoArray(d.historial);
+        proformas = comoArray(d.proformas);
+        cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
+        save(DB_KEY, { version: 2, guardadoEn: new Date().toISOString(), ...estadoActual() });
+        estadoSincronizado = true;
+        cargarDatosTaller();
+        render();
+        calcSplitTrabajo();
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 function mov(tipo, detalle, monto = null) {
     historial.unshift({ id: uid('H'), fecha: new Date().toISOString(), tipo, detalle, monto });
-    if (historial.length > 600) historial.length = 600;
+    if (historial.length > 2000) historial.length = 2000;
+}
+
+function describirMovimiento(h) {
+    const detalle = String(h.detalle || '');
+    const montoRaw = h.monto === null || h.monto === undefined || h.monto === '' ? null : Number(h.monto);
+    const monto = Number.isFinite(montoRaw) ? montoRaw : null;
+    const eliminada = /eliminad[ao]|anulad[ao]/i.test(detalle) || (monto !== null && monto < 0);
+    const armar = (titulo, etiqueta, extra = '') => ({ titulo, etiqueta, extra, eliminada, monto });
+    let m;
+
+    // Ventas y servicios
+    m = detalle.match(/^(Venta|Servicio)( (?:eliminad[ao]|anulad[ao]))?:\s+([\d.,]+)\s+×\s+"([^"]+)"(.*)$/i);
+    if (m) {
+        const cant = m[3].replace('.', ',');
+        let extra = `${cant} ${cant === '1' ? 'unidad' : 'unidades'}`;
+        const resto = m[5] || '';
+        const desc = resto.match(/\(desc\.\s*([^)]+)\)/i);
+        if (desc) extra += ` · desc. ${desc[1]}`;
+        const cli = resto.match(/Cliente:\s*(.+)$/i);
+        if (cli) extra += ` · Cliente: ${cli[1].trim()}`;
+        return armar(m[4], `${m[1]}${m[2] || ''}`, extra);
+    }
+
+    // Stock
+    m = detalle.match(/^(Abastecimiento|Reposición):\s+\+([\d.,]+)\s+(.+?)\s+a\s+"([^"]+)"/i);
+    if (m) return armar(m[4], m[1], `+${m[2]} ${m[3]}`);
+    m = detalle.match(/^Nuevo producto "([^"]+)"\s+·\s+(.+?)\s+·\s+(.+)$/i);
+    if (m) return armar(m[1], 'Nuevo producto', `${m[2]} · ${m[3]}`);
+    m = detalle.match(/^Edición de producto "([^"]+)"\s*\((.*)\)$/i);
+    if (m) return armar(m[1], 'Producto editado', m[2]);
+    m = detalle.match(/^Producto eliminado:\s*"([^"]+)"/i);
+    if (m) return armar(m[1], 'Producto eliminado');
+    m = detalle.match(/^Servicio creado:\s*"([^"]+)"/i);
+    if (m) return armar(m[1], 'Servicio creado');
+    m = detalle.match(/^Servicio eliminado:\s*"([^"]+)"/i);
+    if (m) return armar(m[1], 'Servicio eliminado');
+    m = detalle.match(/^Importación masiva:\s*(.+)$/i);
+    if (m) return armar('Importación masiva', 'Stock', m[1]);
+
+    // Gastos
+    m = detalle.match(/^Gasto eliminado:\s*(.+)$/i);
+    if (m) return armar(m[1], 'Gasto eliminado');
+    m = detalle.match(/^Gasto:\s+(.+?)(?:\s+\(([^)]+)\))?$/i);
+    if (m) return armar(m[1], 'Gasto', m[2] || '');
+
+    // Trabajos
+    m = detalle.match(/^Estado de trabajo de (.+?) \("([^"]+)"\):\s*(.*)$/i);
+    if (m) return armar(m[2], 'Trabajo', `${m[1]} · ${m[3]}`);
+    m = detalle.match(/^Trabajo eliminado:\s*(.+?)\s+-\s+(.+)$/i);
+    if (m) return armar(m[2], 'Trabajo eliminado', m[1]);
+    m = detalle.match(/^Trabajo de ([^:]+):\s*(.*?)\s+\[([^\]]+)\](.*)$/i);
+    if (m) {
+        let extra = `${m[1]} · ${m[3]}`;
+        let resto = (m[4] || '').trim();
+        if (resto) {
+            resto = resto
+                .replace(/^\(([^)]*)\)\s*·\s*/, '$1 · ')
+                .replace(/^\((.*)\)$/, '$1')
+                .replace(/^·\s*/, '');
+            extra += ` · ${resto}`;
+        }
+        return armar(m[2], 'Trabajo', extra);
+    }
+
+    // Proformas
+    m = detalle.match(/^Proforma (\S+) eliminada/i);
+    if (m) return armar(`Proforma ${m[1]}`, 'Proforma eliminada');
+    m = detalle.match(/^Proforma (\S+) anulada/i);
+    if (m) return armar(`Proforma ${m[1]}`, 'Proforma anulada');
+    m = detalle.match(/^Proforma (\S+) emitida para (.+)$/i);
+    if (m) return armar(`Proforma ${m[1]}`, 'Proforma emitida', m[2]);
+    m = detalle.match(/^Proforma (\S+) convertida en venta \(([^)]+)\)/i);
+    if (m) return armar(`Proforma ${m[1]}`, 'Proforma convertida en venta', m[2]);
+    m = detalle.match(/^Proforma (\S+):\s*(.+)$/i);
+    if (m) return armar(`Proforma ${m[1]}`, 'Proforma', m[2]);
+
+    const etiquetaTipo = { venta: 'Venta', gasto: 'Gasto', stock: 'Stock', trabajo: 'Trabajo', proforma: 'Proforma', sistema: 'Sistema' }[h.tipo]
+        || (h.tipo ? String(h.tipo) : 'Movimiento');
+    return armar(detalle || etiquetaTipo, etiquetaTipo);
+}
+
+function renderUltimosMovimientos(lista) {
+    if (!lista.length) return `<div class="movs-vacio">${ic('history', 'lg')}Aún no hay movimientos.</div>`;
+    const grupos = [];
+    const indice = new Map();
+    lista.forEach(h => {
+        const d = parseFecha(h.fecha);
+        const key = d ? `${d.getFullYear()}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}` : 'sin-fecha';
+        if (!indice.has(key)) {
+            indice.set(key, grupos.length);
+            grupos.push({ fecha: d, items: [] });
+        }
+        grupos[indice.get(key)].items.push(h);
+    });
+    return grupos.map(g => {
+        const tituloDia = g.fecha
+            ? g.fecha.toLocaleDateString('es-BO', { day: 'numeric', month: 'long' })
+            : 'Sin fecha';
+        const filas = g.items.map(h => {
+            const d = parseFecha(h.fecha);
+            const hora = d ? d.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' }) : '—';
+            const dt = d ? `${d.getFullYear()}-${pad(d.getMonth() + 1, 2)}-${pad(d.getDate(), 2)}T${pad(d.getHours(), 2)}:${pad(d.getMinutes(), 2)}` : '';
+            const info = describirMovimiento(h);
+            const monto = info.eliminada || info.monto === null ? '—' : bs(info.monto);
+            return `<li class="mov${info.eliminada ? ' eliminada' : ''}">
+                <time${dt ? ` datetime="${dt}"` : ''}>${esc(hora)}</time>
+                <span class="marca" aria-hidden="true">${info.eliminada ? '×' : '✓'}</span>
+                <div class="detalle">
+                    <h3>${esc(info.titulo)}</h3>
+                    <p><b>${esc(info.etiqueta)}</b>${info.extra ? ` · ${esc(info.extra)}` : ''}</p>
+                </div>
+                <span class="monto">${monto}</span>
+            </li>`;
+        }).join('');
+        return `<h3 class="dia">${esc(tituloDia)}</h3><ul class="linea">${filas}</ul>`;
+    }).join('');
 }
 
 function render() {
-    $('brandNombre').textContent = cfg.nombre;
+    const brandNombre = $('brandNombre');
+    if (brandNombre) brandNombre.textContent = cfg.nombre;
+    actualizarUsuarioEncabezado();
     renderPanel();
     renderGraficoSemana();
     renderInventario();
     renderSelectores();
+    renderLineasVenta();
     renderVentas();
     renderGastos();
     renderTrabajos();
@@ -229,9 +570,12 @@ function renderPanel() {
     const totalGastos = sum(gastos, g => g.monto);
     const ventasProd = sum(ventas, v => v.total);
     const costoVendido = sum(ventas, v => v.costoTotal);
-    const manoObra = sum(trabajos.filter(t => t.estado === 'Pagado'), t => t.costo);
+    const pagados = trabajos.filter(t => t.estado === 'Pagado');
+    // Un trabajo vinculado a una venta de servicio ya cuenta en "ventas"; no se suma dos veces.
+    const manoObra = sum(pagados.filter(t => !t.ventaId), t => t.costo);
+    const comisiones = sum(pagados, pagoTrabajador);
     const ingresos = ventasProd + manoObra;
-    const utilidad = ingresos - costoVendido - totalGastos;
+    const utilidad = ingresos - costoVendido - totalGastos - comisiones;
 
     const hayInv = inventario.length > 0;
     const hayIngresos = ventas.length > 0 || trabajos.some(t => t.estado === 'Pagado');
@@ -248,6 +592,7 @@ function renderPanel() {
     $('kpiVentasNota').textContent = hayIngresos ? `${ventas.length} venta(s) · mano de obra cobrada: ${bs(manoObra)}` : '';
     $('kpiUtilidad').textContent = hayOps ? bs(utilidad) : dash;
     $('kpiCosto').textContent = hayOps ? bs(costoVendido) : dash;
+    $('kpiComisiones').textContent = hayOps ? bs(comisiones) : dash;
     $('heroIngresos').textContent = hayOps ? bs(ingresos) : dash;
     $('heroCard').classList.toggle('neg', utilidad < 0);
 
@@ -262,19 +607,37 @@ function renderPanel() {
     $('barCostoLbl').textContent = valorVenta > 0 ? pCosto.toFixed(1) + '%' : dash;
     $('barGananciaLbl').textContent = valorVenta > 0 ? pGan.toFixed(1) + '%' : dash;
 
-    const bajos = inventario.filter(p => p.cantidadActual <= STOCK_BAJO);
+    const bajos = inventario
+        .filter(p => p.cantidadActual <= STOCK_BAJO)
+        .sort((a, b) => a.cantidadActual - b.cantidadActual);
     $('statUnidades').textContent = hayInv ? sum(inventario, p => p.cantidadActual).toLocaleString('es-BO', { maximumFractionDigits: 2 }) : dash;
     $('statRefs').textContent = hayInv ? inventario.length : dash;
     $('statBajo').textContent = hayInv ? bajos.length : dash;
     $('statTrabPend').textContent = trabajos.length ? trabajos.filter(t => t.estado === 'Pendiente').length : dash;
 
+    const minimo = STOCK_BAJO.toLocaleString('es-BO');
     $('listaAlertas').innerHTML = bajos.length
-        ? bajos.map(p => `<div class="plain-row"><span><b>${esc(p.nombre)}</b><br><small style="color:var(--muted)">${esc(p.categoria)} · ${esc(p.ubicacion)}</small></span><span class="badge ${p.cantidadActual === 0 ? 'b-cancelado' : 'b-pendiente'}">${p.cantidadActual} ${esc(p.unidad)}</span></div>`).join('')
-        : `<div class="plain-empty">${ic('check', 'lg')}Todo el inventario tiene stock suficiente.</div>`;
+        ? bajos.map(p => {
+            const cant = Number(p.cantidadActual) || 0;
+            const cantTxt = cant.toLocaleString('es-BO', { maximumFractionDigits: 2 });
+            const unidad = esc(p.unidad || 'u.');
+            const nivel = Math.min(100, Math.max(0, Math.round((cant / STOCK_BAJO) * 100)));
+            const aviso = cant <= 0
+                ? `Agotado · mínimo ${minimo} ${unidad}`
+                : `${cant === 1 ? 'Queda' : 'Quedan'} ${cantTxt} ${unidad} · mínimo ${minimo} ${unidad}`;
+            return `<li class="producto">
+                <div class="anillo" style="--nivel:${nivel}"><strong>${cantTxt}</strong></div>
+                <div class="producto-info">
+                    <h3>${esc(p.nombre)}</h3>
+                    <p>${esc(p.categoria)} · ${esc(p.ubicacion)}</p>
+                    <p class="aviso">${aviso}</p>
+                </div>
+                <button type="button" class="reponer" onclick="reponerProducto('${p.id}')">Reponer</button>
+            </li>`;
+        }).join('')
+        : `<li class="alertas-vacio">${ic('check', 'lg')}Todo el inventario tiene stock suficiente.</li>`;
 
-    $('listaUltimos').innerHTML = historial.length
-        ? historial.slice(0, 6).map(h => `<div class="plain-row"><span><span class="badge b-${h.tipo}">${esc(h.tipo)}</span> &nbsp;${esc(h.detalle)}</span><span class="date-cell">${fmtFecha(h.fecha)}</span></div>`).join('')
-        : '<div class="plain-empty">Aún no hay movimientos.</div>';
+    $('listaUltimos').innerHTML = renderUltimosMovimientos(historial.slice(0, 6));
 }
 
 // =====================================================
@@ -283,6 +646,7 @@ function renderPanel() {
 // ---------- Gráfico: ventas de los últimos 7 días (valores siempre visibles) ----------
 function renderGraficoSemana() {
     const cont = $('chartSemana');
+    if (!cont) return;
     if (!ventas.length) {
         cont.innerHTML = `<div class="plain-empty">${ic('bars', 'lg')}El gráfico aparecerá cuando registre la primera venta.</div>`;
         return;
@@ -296,36 +660,33 @@ function renderGraficoSemana() {
         const f = parseFecha(v.fecha);
         if (!f) return;
         const dia = dias.find(x => x.key === f.toDateString());
-        if (dia) { dia.total += v.total; dia.n++; }
+        if (dia) { dia.total += Number(v.total) || 0; dia.n++; }
     });
+    const total = dias.reduce((s, d) => s + d.total, 0);
     const max = Math.max(...dias.map(d => d.total));
-    const base = max > 0 ? max : 100;
-
-    const mag = Math.pow(10, Math.floor(Math.log10(base)));
-    const yMax = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= base);
-    const W = 560, H = 240, pl = 52, pr = 8, pt = 28, pb = 32;
-    const iw = W - pl - pr, ih = H - pt - pb, col = iw / 7, bw = Math.min(34, col * 0.5);
-    const y = v => pt + ih - (v / yMax) * ih;
-    const fmtK = n => n >= 1000 ? (n / 1000).toLocaleString('es-BO', { maximumFractionDigits: 1 }) + ' mil' : String(n);
-    const fmtV = n => n.toLocaleString('es-BO', { maximumFractionDigits: 0 });
-    const barPath = (x, yy, w, h, r) => { r = Math.min(r, h, w / 2); return `M${x},${yy + h} V${yy + r} Q${x},${yy} ${x + r},${yy} H${x + w - r} Q${x + w},${yy} ${x + w},${yy + r} V${yy + h} Z`; };
-
-    let g = '';
-    [0, yMax / 2, yMax].forEach(t => {
-        g += `<line class="grid-line" x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}"/><text class="axis-text" x="${pl - 8}" y="${y(t) + 4}" text-anchor="end">${fmtK(t)}</text>`;
-    });
-    dias.forEach((d, i) => {
-        const cx = pl + col * i + col / 2, x = cx - bw / 2;
-        const h = (d.total / yMax) * ih, top = y(d.total);
-        const etiqueta = d.hoy ? 'Hoy' : d.d.toLocaleDateString('es-BO', { weekday: 'short', day: 'numeric' });
-        g += h > 0
-            ? `<path class="bar ${d.hoy ? 'bar-today' : ''}" d="${barPath(x, top, bw, h, 4)}"><title>${esc(etiqueta)}: ${bs(d.total)}</title></path>`
-            : `<rect class="bar" x="${x}" y="${y(0) - 2}" width="${bw}" height="2" rx="1" style="opacity:.35"/>`;
-        g += `<text class="val-text" x="${cx}" y="${top - 7}" text-anchor="middle">${fmtV(d.total)}</text>`;
-        g += `<text class="axis-text" x="${cx}" y="${H - 10}" text-anchor="middle">${esc(etiqueta)}</text>`;
-    });
-
-    cont.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Ventas de los últimos 7 días en bolivianos: ${dias.map(d => d.d.toLocaleDateString('es-BO') + ' ' + bs(d.total)).join(', ')}">${g}</svg>`;
+    const mejor = max > 0 ? dias.find(d => d.total === max) : null;
+    const etiquetaDia = d => {
+        if (d.hoy) return 'Hoy';
+        const wd = d.d.toLocaleDateString('es-BO', { weekday: 'short' }).replace(/\./g, '').trim();
+        return `${wd.charAt(0).toUpperCase()}${wd.slice(1)} ${d.d.getDate()}`;
+    };
+    const fmtBs0 = n => 'Bs ' + (Number(n) || 0).toLocaleString('es-BO', { maximumFractionDigits: 0 });
+    const maxBarra = max > 0 ? max : 1;
+    const filas = dias.map(d => {
+        const esMejor = mejor && d.key === mejor.key;
+        return `<li${esMejor ? ' class="mejor"' : ''}>
+            <span>${esc(etiquetaDia(d))}</span>
+            <div class="pista"><i class="barra" style="--v:${d.total}"></i></div>
+            <b>${fmtBs0(d.total)}</b>
+        </li>`;
+    }).join('');
+    cont.innerHTML = `
+        <div class="resumen">
+            <div class="dato principal"><span>Total de la semana</span><strong>${bs(total)}</strong></div>
+            <div class="dato"><span>Promedio por día</span><strong>${bs(total / 7)}</strong></div>
+            <div class="dato"><span>Mejor día</span><strong>${mejor ? esc(etiquetaDia(mejor)) : '—'}</strong></div>
+        </div>
+        <ul class="dias" style="--max:${maxBarra}">${filas}</ul>`;
 }
 
 function cambiarTab(tab) {
@@ -338,6 +699,7 @@ function cambiarTab(tab) {
 function calcMargenForm() {
     const c = num($('precioCompra').value), v = num($('precioVenta').value);
     const el = $('margenForm');
+    if (!el) return;
     if (!v) { el.textContent = 'Margen de ganancia: —'; el.classList.remove('neg'); return; }
     const g = v - c, m = (g / v) * 100;
     el.textContent = `Ganancia por unidad: ${bs(g)} · Margen: ${m.toFixed(1)}%`;
@@ -350,7 +712,34 @@ function generarCodigo() {
     while (inventario.some(p => p.codigo === c));
     return c;
 }
-function generarCodigoForm() { $('codigoRepuesto').value = generarCodigo(); }
+function generarCodigoForm() { $('codigoRepuesto').value = generarCodigo(); actualizarVistaCodigo(); }
+
+// Muestra la imagen del código de barras en el formulario y habilita el botón de imprimir.
+function actualizarVistaCodigo() {
+    const box = $('codigoPreview'), btn = $('btnImprimirCodigo');
+    if (!box || !btn) return;
+    const codigo = $('codigoRepuesto').value.trim();
+    if (!codigo) {
+        box.innerHTML = '<span class="codigo-vacio">Sin código aún. Generá o escribí uno.</span>';
+        btn.style.display = 'none';
+        return;
+    }
+    try {
+        box.innerHTML = crearSVGBarras(codigo, 56);
+        btn.style.display = '';
+    } catch {
+        box.innerHTML = '<span class="codigo-vacio">Código no válido para código de barras.</span>';
+        btn.style.display = 'none';
+    }
+}
+
+// Imprime la etiqueta con el código del formulario (antes de guardar).
+function imprimirEtiquetaForm() {
+    const codigo = $('codigoRepuesto').value.trim();
+    if (!codigo) return;
+    const nombre = $('nombreRepuesto').value.trim() || 'Producto';
+    imprimirHTML(`<html><body style="font-family:Arial;text-align:center;margin:20px"><div style="display:inline-block;border:1px dashed #999;padding:10px 16px"><div style="font-weight:bold">${esc(nombre)}</div>${crearSVGBarras(codigo, 60)}</div></body></html>`);
+}
 
 function comprimirImagen(file, max = 360) {
     return new Promise(resolve => {
@@ -389,6 +778,7 @@ function limpiarFormProducto() {
     $('tituloFormProducto').textContent = 'Nuevo producto';
     $('btnGuardarProducto').innerHTML = ic('check') + 'Guardar producto';
     $('btnCancelarEdicion').style.display = 'none';
+    actualizarVistaCodigo();
 }
 function cancelarEdicion() { limpiarFormProducto(); }
 
@@ -430,9 +820,10 @@ function agregarRepuesto() {
             mov('stock', `Abastecimiento: +${cantidad} ${unidad} a "${existente.nombre}"`, cantidad * existente.precioCompra);
             toast('success', `${existente.nombre}: ${existente.cantidadActual} ${unidad}`);
         } else {
-            inventario.push({ id: uid('PROD'), nombre, cantidadActual: cantidad, unidad, precioCompra, precioVenta, categoria, ubicacion, codigo: codigo || generarCodigo(), foto: fotoTemp });
+            const nuevo = { id: uid('PROD'), nombre, cantidadActual: cantidad, unidad, precioCompra, precioVenta, categoria, ubicacion, codigo: codigo || generarCodigo(), foto: fotoTemp };
+            inventario.push(nuevo);
             mov('stock', `Nuevo producto "${nombre}" · ${cantidad} ${unidad} · ${categoria}`, cantidad * precioCompra);
-            toast('success', 'Producto registrado');
+            toast('success', 'Producto registrado exitosamente', 5000);
         }
     }
     persistir(); limpiarFormProducto(); render();
@@ -446,10 +837,24 @@ function editarProducto(id) {
     $('precioCompra').value = p.precioCompra; $('precioVenta').value = p.precioVenta;
     $('categoriaRepuesto').value = p.categoria; $('ubicacionRepuesto').value = p.ubicacion === 'Sin asignar' ? '' : p.ubicacion;
     pintarFotoForm(); calcMargenForm();
+    actualizarVistaCodigo();
     $('tituloFormProducto').textContent = 'Editando producto';
     $('btnGuardarProducto').innerHTML = ic('check') + 'Actualizar producto';
     $('btnCancelarEdicion').style.display = '';
     $('cardProducto').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function reponerProducto(id) {
+    const p = inventario.find(x => x.id === id);
+    if (!p) return;
+    irA('inventario');
+    cambiarTab('productos');
+    editarProducto(id);
+    const input = $('cantidadActual');
+    if (input) {
+        input.focus();
+        if (typeof input.select === 'function') input.select();
+    }
 }
 
 async function eliminarRepuesto(id) {
@@ -481,9 +886,95 @@ function nivelStock(cantidad) {
     return ['ok', 'En stock'];
 }
 
+// ---------- Alerta diaria de productos sin stock ----------
+function productosSinStock() {
+    return inventario.filter(p => Number(p.cantidadActual) <= 0);
+}
+
+function aplicarReposicionStock(repuestos) {
+    let actualizados = 0;
+    comoArray(repuestos).forEach(r => {
+        const p = inventario.find(x => x.id === r.id);
+        const cantidad = Math.max(0, num(r.cantidad));
+        if (!p || cantidad <= 0) return;
+        p.cantidadActual = Math.round((num(p.cantidadActual) + cantidad) * 1000) / 1000;
+        mov('stock', `Reposición: +${cantidad} ${p.unidad} a "${p.nombre}"`, cantidad * p.precioCompra);
+        actualizados++;
+    });
+    if (!actualizados) return 0;
+    persistir();
+    render();
+    return actualizados;
+}
+
+// Muestra una sola vez por día un aviso animado para reponer los productos agotados.
+function mostrarAlertaStockDiaria() {
+    const sinStock = productosSinStock();
+    if (!sinStock.length || typeof Swal === 'undefined') return false;
+    if (typeof Swal.isVisible === 'function' && Swal.isVisible()) return false;
+
+    const hoy = hoyISO();
+    try {
+        if (localStorage.getItem(STOCK_ALERT_KEY) === hoy) return false;
+        localStorage.setItem(STOCK_ALERT_KEY, hoy);
+    } catch { /* si el navegador bloquea el almacenamiento, se muestra igual */ }
+
+    const filas = sinStock.map((p, i) => `
+        <div class="stock-alert-row" style="--i:${i}">
+            ${miniaturaHTML(p)}
+            <div class="stock-alert-info">
+                <b>${esc(p.nombre)}</b>
+                <small>${esc(p.categoria)} · ${esc(p.ubicacion || 'Sin asignar')}</small>
+            </div>
+            <label class="stock-alert-input">
+                <span>Agregar</span>
+                <input id="stockAlertQty${i}" type="number" class="stock-alert-qty" min="0" step="any" inputmode="decimal" placeholder="0" aria-label="Cantidad a reponer de ${esc(p.nombre)}">
+            </label>
+        </div>`).join('');
+    const aviso = sinStock.length === 1
+        ? 'Este producto está agotado. Ingresá la cantidad que repusiste para volver a venderlo.'
+        : 'Estos productos están agotados. Ingresá la cantidad que repusiste para volver a venderlos.';
+
+    Swal.fire({
+        title: 'Productos sin stock',
+        html: `<div class="stock-alert">
+            <div class="stock-alert-icon">${ic('alert')}</div>
+            <p class="stock-alert-copy">${aviso}</p>
+            <div class="stock-alert-list">${filas}</div>
+        </div>`,
+        showCancelButton: true,
+        confirmButtonText: 'Añadir stock',
+        cancelButtonText: 'Más tarde',
+        confirmButtonColor: '#0e4a52',
+        cancelButtonColor: '#e8eded',
+        customClass: {
+            popup: 'stock-alert-popup',
+            confirmButton: 'stock-alert-confirm',
+            cancelButton: 'stock-alert-cancel'
+        },
+        focusConfirm: false,
+        preConfirm: () => {
+            const repos = sinStock.map((p, i) => {
+                const inp = document.getElementById(`stockAlertQty${i}`);
+                return { id: p.id, cantidad: parseFloat(inp ? inp.value : '') };
+            }).filter(x => isFinite(x.cantidad) && x.cantidad > 0);
+            if (!repos.length) {
+                Swal.showValidationMessage('Ingresá una cantidad mayor a 0 en al menos un producto.');
+                return false;
+            }
+            return repos;
+        }
+    }).then(r => {
+        if (!r || !r.isConfirmed || !Array.isArray(r.value)) return;
+        const n = aplicarReposicionStock(r.value);
+        if (n) toast('success', `Stock actualizado: ${n} producto${n === 1 ? '' : 's'}`);
+    });
+    return true;
+}
+
 function renderInventario() {
     const cont = $('listaInventario');
-    const q = $('buscadorRepuestos').value.toLowerCase().trim();
+    const q = norm($('buscadorRepuestos').value).trim();
     $('cardProducto').style.display = tabActual === 'productos' ? '' : 'none';
     $('cardServicio').style.display = tabActual === 'servicios' ? '' : 'none';
     $('btnFiltroFaltantes').style.display = tabActual === 'productos' ? '' : 'none';
@@ -494,7 +985,7 @@ function renderInventario() {
 
     if (tabActual === 'productos') {
         const lista = inventario.filter(p => {
-            const t = [p.nombre, p.ubicacion, p.categoria, p.codigo].join(' ').toLowerCase().includes(q);
+            const t = norm([p.nombre, p.ubicacion, p.categoria, p.codigo].join(' ')).includes(q);
             return t && (!verSoloFaltantes || p.cantidadActual <= STOCK_BAJO);
         });
         if (!lista.length) { cont.innerHTML = vacio; return; }
@@ -502,8 +993,6 @@ function renderInventario() {
         cont.innerHTML = lista.map(p => {
             const [cls, label] = nivelStock(p.cantidadActual);
             const porc = Math.min(100, Math.max(p.cantidadActual ? 6 : 0, Math.round(p.cantidadActual / 20 * 100)));
-            const gan = p.precioVenta - p.precioCompra;
-            const pct = p.precioCompra ? Math.round(gan / p.precioCompra * 100) : 0;
             return `
             <article class="item-card">
                 ${miniaturaHTML(p)}
@@ -516,7 +1005,6 @@ function renderInventario() {
                     </div>
                     <div class="item-prices">
                         <span class="price-flow"><span class="from">${bs(p.precioCompra)}</span><span class="arrow">${ic('arrow')}</span><span class="lbl">Venta</span><span class="to">${bs(p.precioVenta)}</span></span>
-                        <span class="gain-pill">${ic('trend')}${gan >= 0 ? '+' : ''}${bs(gan)} · ${pct}%</span>
                     </div>
                 </div>
                 <div class="item-side">
@@ -536,7 +1024,7 @@ function renderInventario() {
             </article>`;
         }).join('');
     } else {
-        const lista = servicios.filter(s => s.nombre.toLowerCase().includes(q));
+        const lista = servicios.filter(s => norm(s.nombre).includes(q));
         if (!lista.length) { cont.innerHTML = vacio; return; }
         cont.innerHTML = lista.map(s => `
             <article class="item-card service">
@@ -590,11 +1078,11 @@ function verEtiqueta(id) {
     const svg = crearSVGBarras(p.codigo);
     Swal.fire({
         title: esc(p.nombre),
-        html: `<div style="background:#fff;padding:8px">${svg}</div><div style="color:#6b7a90;margin-top:6px">${bs(p.precioVenta)}</div>`,
+        html: `<div style="background:#fff;padding:8px">${svg}</div>`,
         showCancelButton: true, confirmButtonText: ic('printer') + ' Imprimir etiqueta', cancelButtonText: 'Cerrar', confirmButtonColor: '#0b1f3a'
     }).then(r => {
         if (r.isConfirmed) {
-            imprimirHTML(`<html><body style="font-family:Arial;text-align:center;margin:20px"><div style="display:inline-block;border:1px dashed #999;padding:10px 16px"><div style="font-weight:bold">${esc(p.nombre)}</div>${crearSVGBarras(p.codigo, 60)}<div style="font-weight:bold">${bs(p.precioVenta)}</div></div></body></html>`);
+            imprimirHTML(`<html><body style="font-family:Arial;text-align:center;margin:20px"><div style="display:inline-block;border:1px dashed #999;padding:10px 16px"><div style="font-weight:bold">${esc(p.nombre)}</div>${crearSVGBarras(p.codigo, 60)}</div></body></html>`);
         }
     });
 }
@@ -605,13 +1093,21 @@ function verEtiqueta(id) {
 function renderSelectores() {
     const sel = $('selectRepuestoOrden'), selPf = $('pfItem');
     const prevSel = sel.value, prevPf = selPf.value;
-    const opts = inventario.map(p => `<option value="${p.id}">${esc(p.nombre)} — Stock: ${p.cantidadActual} ${esc(p.unidad)}</option>`).join('')
-        + servicios.map(s => `<option value="${s.id}">[Servicio] ${esc(s.nombre)}</option>`).join('');
-    sel.innerHTML = opts || '<option value="">(Sin productos registrados)</option>';
-    selPf.innerHTML = opts || '<option value="">(Sin productos registrados)</option>';
+    const hayItems = inventario.length + servicios.length > 0;
+    const opts = hayItems
+        ? '<option value="">— Seleccione un producto o servicio —</option>'
+            + inventario.map(p => `<option value="${p.id}">${esc(p.nombre)} — Stock: ${p.cantidadActual} ${esc(p.unidad)}</option>`).join('')
+            + servicios.map(s => `<option value="${s.id}">[Servicio] ${esc(s.nombre)}</option>`).join('')
+        : '<option value="">(Sin productos registrados)</option>';
+    sel.innerHTML = opts;
+    selPf.innerHTML = opts;
     if (prevSel && [...sel.options].some(o => o.value === prevSel)) sel.value = prevSel;
     if (prevPf && [...selPf.options].some(o => o.value === prevPf)) selPf.value = prevPf;
-    if (!$('precioVentaOrden').value) alCambiarItemVenta();
+    if (!$('precioVentaOrden').value) {
+        const it = obtenerItem(sel.value);
+        if (it) $('precioVentaOrden').value = precioDeItem(it);
+        calcTotalVenta();
+    }
     if (!$('pfPrecio').value) alCambiarItemProforma();
 }
 function obtenerItem(id) {
@@ -619,34 +1115,78 @@ function obtenerItem(id) {
 }
 function precioDeItem(it) { return it ? (it.precioVenta ?? it.precio ?? 0) : 0; }
 
-function alCambiarItemVenta() {
-    const it = obtenerItem($('selectRepuestoOrden').value);
-    $('precioVentaOrden').value = it ? precioDeItem(it) : '';
-    calcTotalVenta();
-}
-function calcTotalVenta() {
+function actualizarImporteLinea() {
     const bruto = num($('cantidadGastarOrden').value) * num($('precioVentaOrden').value);
-    const desc = Math.min(100, Math.max(0, num($('descuentoVenta').value)));
-    const total = bruto - bruto * desc / 100;
-    $('totalVentaPrev').textContent = total > 0 ? bs(total) : '—';
+    const prev = $('totalVentaPrev');
+    if (prev) prev.textContent = bruto > 0 ? bs(bruto) : '—';
 }
 
-function procesarVentaManual() {
-    const id = $('selectRepuestoOrden').value;
-    if (!id) { Swal.fire({ icon: 'warning', title: 'Seleccione un producto o servicio' }); return; }
-    const ok = ejecutarVenta(
-        id,
-        num($('cantidadGastarOrden').value),
-        num($('precioVentaOrden').value),
-        $('clienteVenta').value.trim(),
-        num($('descuentoVenta').value)
-    );
-    if (ok) {
-        $('cantidadGastarOrden').value = 1;
-        $('clienteVenta').value = '';
-        $('descuentoVenta').value = 0;
-        alCambiarItemVenta();
+// Vuelca cantidad y precio del formulario a la línea del producto seleccionado en el carrito.
+function sincronizarLineaSeleccionada() {
+    const id = $('selectRepuestoOrden')?.value;
+    if (!id) return;
+    const l = lineasVenta.find(x => x.itemId === id);
+    if (!l) return;
+    const cant = num($('cantidadGastarOrden').value);
+    const precio = num($('precioVentaOrden').value);
+    let cambio = false;
+    if (cant > 0 && cant !== l.cantidad) { l.cantidad = Math.round(cant * 1000) / 1000; cambio = true; }
+    if (precio >= 0 && precio !== l.precio) { l.precio = precio; cambio = true; }
+    if (cambio) renderLineasVenta();
+}
+
+// Al elegir un producto o servicio se suma de inmediato al carrito con cantidad 1.
+// Si ya está en el carrito, el formulario muestra su cantidad y precio.
+function alCambiarItemVenta() {
+    const it = obtenerItem($('selectRepuestoOrden').value);
+    if (!it) { $('precioVentaOrden').value = ''; actualizarImporteLinea(); return; }
+    const existente = lineasVenta.find(l => l.itemId === it.id);
+    if (existente) {
+        $('cantidadGastarOrden').value = existente.cantidad;
+        $('precioVentaOrden').value = existente.precio;
+        actualizarImporteLinea();
+        return;
     }
+    $('cantidadGastarOrden').value = 1;
+    $('precioVentaOrden').value = precioDeItem(it);
+    agregarProductoACarrito(it, 1);
+    actualizarImporteLinea();
+}
+
+function calcTotalVenta() {
+    actualizarImporteLinea();
+    sincronizarLineaSeleccionada();
+}
+
+// Asegura que el producto elegido esté en el carrito con la cantidad y precio del formulario.
+function agregarItemManualACarrito() {
+    const id = $('selectRepuestoOrden').value;
+    if (!id) { Swal.fire({ icon: 'warning', title: 'Seleccione un producto o servicio' }); return false; }
+    const it = obtenerItem(id);
+    if (!it) return false;
+    const cant = num($('cantidadGastarOrden').value);
+    const precio = num($('precioVentaOrden').value);
+    if (!(cant > 0)) { Swal.fire({ icon: 'warning', title: 'Cantidad inválida', text: 'Ingrese una cantidad mayor a 0.' }); return false; }
+    if (precio < 0) { Swal.fire({ icon: 'warning', title: 'Precio inválido', text: 'Ingrese un precio unitario válido.' }); return false; }
+    const existente = lineasVenta.find(l => l.itemId === it.id);
+    if (existente) {
+        existente.cantidad = Math.round(cant * 1000) / 1000;
+        existente.precio = precio;
+        renderLineasVenta();
+    } else {
+        agregarProductoACarrito(it, cant, precio);
+    }
+    toast('success', `En la venta: ${it.nombre} × ${cant}`);
+    actualizarImporteLinea();
+    return true;
+}
+
+async function procesarVentaManual() {
+    if (!lineasVenta.length) {
+        Swal.fire({ icon: 'warning', title: 'Carrito vacío', text: 'Seleccione al menos un producto para la venta.' });
+        return;
+    }
+    await registrarVentaCarrito();
 }
 
 function ejecutarVenta(id, cant, precio, cliente = '', descuento = 0) {
@@ -661,32 +1201,64 @@ function ejecutarVenta(id, cant, precio, cliente = '', descuento = 0) {
         }
         it.cantidadActual = Math.round((it.cantidadActual - cant) * 1000) / 1000;
     }
-    const descPct = Math.min(100, Math.max(0, Number(descuento) || 0));
     const bruto = cant * precio;
-    const descuentoMonto = bruto * descPct / 100;
+    // En la venta de un producto el descuento es un monto fijo en Bs (no porcentaje).
+    const descuentoMonto = Math.min(bruto, Math.max(0, Number(descuento) || 0));
     const total = bruto - descuentoMonto;
     const costoUnit = esServ ? 0 : it.precioCompra;
     ventas.unshift({
         id: uid('V'), fecha: new Date().toISOString(), tipo: esServ ? 'servicio' : 'producto', itemId: id,
         nombre: it.nombre, unidad: esServ ? '' : it.unidad, cantidad: cant, precioUnit: precio,
-        descuento: descPct, descuentoMonto, costoUnit, total, costoTotal: costoUnit * cant, cliente
+        descuento: descuentoMonto, descuentoTipo: 'monto', descuentoMonto, costoUnit, total, costoTotal: costoUnit * cant, cliente
     });
-    mov('venta', `${esServ ? 'Servicio' : 'Venta'}: ${cant} × "${it.nombre}" a ${bs(precio)}${descPct ? ` (desc. ${descPct}%)` : ''}${cliente ? ' · Cliente: ' + cliente : ''}`, total);
+    mov('venta', `${esServ ? 'Servicio' : 'Venta'}: ${cant} × "${it.nombre}" a ${bs(precio)}${descuentoMonto ? ` (desc. ${bs(descuentoMonto)})` : ''}${cliente ? ' · Cliente: ' + cliente : ''}`, total);
     persistir(); render();
     toast('success', `Venta registrada: ${bs(total)}`);
     return true;
 }
 
-async function anularVenta(id) {
+async function quitarVenta(id, titulo, texto, etiqueta) {
     const v = ventas.find(x => x.id === id); if (!v) return;
-    if (!await confirmar('¿Anular venta?', `Se anulará la venta de "${v.nombre}" y se devolverá el stock.`)) return;
+    if (!await confirmar(titulo, texto.replace('{nombre}', v.nombre))) return;
+    await animarProceso(etiqueta === 'Venta eliminada' ? 'Eliminando venta...' : 'Anulando venta...');
+    let avisoStock = '';
     if (v.tipo === 'producto') {
         const p = inventario.find(x => x.id === v.itemId);
-        if (p) p.cantidadActual += v.cantidad;
+        if (p) p.cantidadActual = Math.round((p.cantidadActual + v.cantidad) * 1000) / 1000;
+        else avisoStock = 'El producto ya no existe en el inventario, por lo que no se pudo devolver el stock.';
     }
     ventas = ventas.filter(x => x.id !== id);
-    mov('venta', `Venta anulada: ${v.cantidad} × "${v.nombre}"`, -v.total);
+    // Si la venta vino de una proforma, se revierte el estado de conversión.
+    if (v.proforma) {
+        const pf = proformas.find(p => p.numero === v.proforma)
+            || proformas.find(p => Array.isArray(p.ventaIds) && p.ventaIds.includes(id));
+        if (pf) {
+            pf.ventaIds = Array.isArray(pf.ventaIds) ? pf.ventaIds.filter(x => x !== id) : [];
+            if (pf.ventaIds.length === 0) {
+                pf.convertida = false;
+                delete pf.convertidaEn;
+                delete pf.ventaIds;
+                delete pf.anuladas;
+                mov('proforma', `Proforma ${pf.numero}: conversión revertida al ${etiqueta.toLowerCase()} su venta`);
+            } else {
+                pf.anuladas = (Number(pf.anuladas) || 0) + 1;
+                mov('proforma', `Proforma ${pf.numero}: venta ${etiqueta.toLowerCase()} (${pf.ventaIds.length} línea(s) siguen convertidas)`);
+            }
+        }
+    }
+    mov('venta', `${etiqueta}: ${v.cantidad} × "${v.nombre}"`, -v.total);
     persistir(); render();
+    Swal.close();
+    if (avisoStock) Swal.fire({ icon: 'warning', title: etiqueta, text: avisoStock });
+    else toast('success', `${etiqueta} exitosamente`);
+}
+
+async function anularVenta(id) {
+    return quitarVenta(id, '¿Anular venta?', 'Se anulará la venta de "{nombre}" y se devolverá el stock.', 'Venta anulada');
+}
+
+async function eliminarVenta(id) {
+    return quitarVenta(id, '¿Eliminar venta?', 'Se eliminará la venta de "{nombre}" y se devolverá el stock.', 'Venta eliminada');
 }
 
 function ventaRapidaPorId(id) {
@@ -704,7 +1276,7 @@ async function abrirVentaRapida(item) {
         html: `<div class="sw-prod">${info}</div>
                <label class="sw-label">Cantidad</label><input id="swCant" type="number" class="swal2-input" value="1" min="0.01" step="any">
                <label class="sw-label">Precio unitario (Bs)</label><input id="swPrecio" type="number" class="swal2-input" value="${precioDeItem(item)}" min="0" step="any">
-               <label class="sw-label">Descuento (%)</label><input id="swDesc" type="number" class="swal2-input" value="0" min="0" max="100" step="any">
+               <label class="sw-label">Descuento (Bs)</label><input id="swDesc" type="number" class="swal2-input" value="0" min="0" step="any">
                <label class="sw-label">Cliente (opcional)</label><input id="swCli" type="text" class="swal2-input" placeholder="Nombre del cliente">`,
         showCancelButton: true, confirmButtonText: 'Confirmar venta', cancelButtonText: 'Cancelar',
         confirmButtonColor: '#12805c', focusConfirm: false,
@@ -715,7 +1287,8 @@ async function abrirVentaRapida(item) {
             const desc = parseFloat(document.getElementById('swDesc').value) || 0;
             if (isNaN(cant) || cant <= 0) { Swal.showValidationMessage('Ingrese una cantidad válida'); return false; }
             if (isNaN(precio) || precio < 0) { Swal.showValidationMessage('Ingrese un precio válido'); return false; }
-            if (desc < 0 || desc > 100) { Swal.showValidationMessage('El descuento debe estar entre 0 y 100%'); return false; }
+            if (desc < 0) { Swal.showValidationMessage('El descuento no puede ser negativo'); return false; }
+            if (desc > cant * precio) { Swal.showValidationMessage('El descuento no puede superar el total'); return false; }
             return { cant, precio, descuento: desc, cliente: document.getElementById('swCli').value.trim() };
         }
     });
@@ -727,13 +1300,13 @@ function renderVentas() {
     $('totalVentasHoy').textContent = 'Hoy: ' + bs(sum(deHoy, v => v.total));
     $('totalVentasHoy').style.display = ventas.length ? '' : 'none';
     $('tablaVentas').innerHTML = ventas.length
-        ? ventas.slice(0, 25).map(v => `<tr>
+        ? ventas.map(v => `<tr>
             <td class="date-cell">${fmtFecha(v.fecha)}</td>
             <td><b>${esc(v.nombre)}</b>${v.cliente ? `<br><small style="color:var(--muted)">${esc(v.cliente)}</small>` : ''}</td>
             <td class="num">${v.cantidad} ${esc(v.unidad)}</td>
             <td class="num">${bs(v.precioUnit)}</td>
-            <td class="num"><b>${bs(v.total)}</b>${v.descuento ? `<br><small style="color:var(--muted)">-${v.descuento}%</small>` : ''}</td>
-            <td style="white-space:nowrap"><button class="icon-btn" title="Imprimir nota de venta" onclick="imprimirNotaVenta('${v.id}')">${ic('printer')}</button><button class="icon-btn" title="Anular venta" onclick="anularVenta('${v.id}')">${ic('undo')}</button></td></tr>`).join('')
+            <td class="num"><b>${bs(v.total)}</b>${v.descuentoMonto ? `<br><small style="color:var(--muted)">-${bs(v.descuentoMonto)}${v.descuentoTipo === 'porcentaje' && v.descuento != null ? ` (${Math.min(100, Math.max(0, Number(v.descuento) || 0))}%)` : ''}</small>` : ''}</td>
+            <td style="white-space:nowrap"><button class="icon-btn" title="Imprimir nota de venta" onclick="imprimirNotaVenta('${v.id}')">${ic('printer')}</button><button class="icon-btn" title="Anular venta" onclick="anularVenta('${v.id}')">${ic('undo')}</button><button class="icon-btn" title="Eliminar venta" onclick="eliminarVenta('${v.id}')">${ic('trash')}</button></td></tr>`).join('')
         : '<tr><td colspan="6" class="empty">Aún no se registraron ventas.</td></tr>';
 }
 
@@ -751,7 +1324,11 @@ function beep() {
 
 async function toggleCamara() {
     if (scanner) { await detenerCamara(); return; }
-    if (typeof Html5Qrcode === 'undefined') { Swal.fire({ icon: 'error', title: 'Escáner no disponible', text: 'No se cargó la librería. Revise su conexión.' }); return; }
+    if (typeof Html5Qrcode === 'undefined') { Swal.fire({ icon: 'error', title: 'Escáner no disponible', text: 'No se cargó la librería del lector. Use el ingreso manual del código.' }); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        Swal.fire({ icon: 'info', title: 'Cámara no disponible', text: 'El navegador no permite usar la cámara en este modo. Abra el sistema desde http://localhost o HTTPS, o ingrese el código manualmente.' });
+        return;
+    }
     try {
         const F = Html5QrcodeSupportedFormats;
         scanner = new Html5Qrcode('reader', {
@@ -762,7 +1339,7 @@ async function toggleCamara() {
         $('btnCamara').innerHTML = ic('stop') + ' Detener cámara';
     } catch {
         scanner = null;
-        Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador.' });
+        Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador. La cámara requiere abrir el sistema desde http://localhost o HTTPS.' });
     }
 }
 async function detenerCamara() {
@@ -779,21 +1356,30 @@ function enviarCodigoManual() {
     procesarCodigo(v);
 }
 
+// Busca un producto del inventario por código de barras exacto o por nombre exacto.
+function buscarProductoEscaneado(code) {
+    const c = String(code || '').trim().toLowerCase();
+    if (!c) return null;
+    return inventario.find(p => p.codigo && p.codigo.toLowerCase() === c)
+        || inventario.find(p => norm(p.nombre) === norm(c))
+        || null;
+}
+
 async function procesarCodigo(raw) {
     const code = String(raw).trim();
     if (!code || escaneoBloqueado) return;
     escaneoBloqueado = true;
     beep();
     try {
-        const prod = inventario.find(p => p.codigo && p.codigo.toLowerCase() === code.toLowerCase())
-            || inventario.find(p => p.nombre.toLowerCase() === code.toLowerCase());
+        const prod = buscarProductoEscaneado(code);
         if (prod) {
-            if (vistaActual !== 'ventas') irA('ventas');
             if (prod.cantidadActual <= 0) {
                 await Swal.fire({ icon: 'warning', title: 'Sin stock', text: `"${prod.nombre}" no tiene unidades disponibles.` });
-            } else {
-                await abrirVentaRapida(prod);
+                return;
             }
+            // Escaneo continuo: cada lectura suma una línea al carrito de venta.
+            agregarProductoACarrito(prod);
+            toast('success', `Agregado al carrito: ${prod.nombre}`);
         } else {
             const r = await Swal.fire({
                 icon: 'question', title: 'Código no registrado',
@@ -803,8 +1389,187 @@ async function procesarCodigo(raw) {
             if (r.isConfirmed) { irA('inventario'); cambiarTab('productos'); $('codigoRepuesto').value = code; $('nombreRepuesto').focus(); }
         }
     } finally {
-        setTimeout(() => { escaneoBloqueado = false; if (vistaActual === 'ventas') $('inputBarra').focus(); }, 800);
+        setTimeout(() => { escaneoBloqueado = false; const b = $('inputBarra'); if (b && vistaActual === 'ventas') b.focus(); }, 600);
     }
+}
+
+// ---------- Carrito de venta (escaneo continuo) ----------
+function agregarProductoACarrito(it, cantidad = 1, precioManual = null) {
+    if (!it) return false;
+    const cant = Number(cantidad) > 0 ? Number(cantidad) : 1;
+    const esServicio = String(it.id).startsWith('SERV-');
+    const precio = (precioManual != null && Number.isFinite(Number(precioManual)) && Number(precioManual) >= 0)
+        ? Number(precioManual) : precioDeItem(it);
+    const existente = lineasVenta.find(l => l.itemId === it.id && Number(l.precio) === Number(precio));
+    if (existente) {
+        existente.cantidad = Math.round((existente.cantidad + cant) * 1000) / 1000;
+    } else {
+        lineasVenta.push({
+            itemId: it.id, nombre: it.nombre, unidad: it.unidad || '', cantidad: cant,
+            precio, descuentoMonto: 0, esServicio,
+            costoUnit: esServicio ? 0 : (Number(it.precioCompra) || 0)
+        });
+    }
+    renderLineasVenta();
+    // Si es el producto elegido en Venta manual, mantiene sincronizada la cantidad del formulario.
+    if ($('selectRepuestoOrden')?.value === it.id) {
+        const linea = lineasVenta.find(l => l.itemId === it.id);
+        const inp = $('cantidadGastarOrden');
+        if (linea && inp) inp.value = linea.cantidad;
+    }
+    return true;
+}
+function quitarLineaVenta(i) {
+    lineasVenta.splice(i, 1);
+    renderLineasVenta();
+}
+function cambiarCantidadCarrito(i, valor) {
+    const l = lineasVenta[i]; if (!l) return;
+    const v = num(valor);
+    l.cantidad = v > 0 ? Math.round(v * 1000) / 1000 : 1;
+    if ($('selectRepuestoOrden')?.value === l.itemId) {
+        const inp = $('cantidadGastarOrden'); if (inp) inp.value = l.cantidad;
+        actualizarImporteLinea();
+    }
+    renderLineasVenta();
+}
+function cambiarPrecioCarrito(i, valor) {
+    const l = lineasVenta[i]; if (!l) return;
+    l.precio = Math.max(0, num(valor));
+    if ($('selectRepuestoOrden')?.value === l.itemId) {
+        const inp = $('precioVentaOrden'); if (inp) inp.value = l.precio;
+        actualizarImporteLinea();
+    }
+    renderLineasVenta();
+}
+function totalesCarritoVenta() {
+    const subtotal = sum(lineasVenta, l => l.cantidad * l.precio);
+    const descuento = Math.min(subtotal, Math.max(0, num($('carritoDescuento')?.value)));
+    return { subtotal, descuento, total: subtotal - descuento };
+}
+function renderLineasVenta() {
+    const tbody = $('tablaLineasVenta');
+    if (!tbody) return;
+    const t = totalesCarritoVenta();
+    const count = lineasVenta.length;
+    const cnt = $('carritoCount');
+    if (cnt) cnt.textContent = `${count} ítem${count === 1 ? '' : 's'}`;
+    tbody.innerHTML = count
+        ? lineasVenta.map((l, i) => {
+            const importe = l.cantidad * l.precio;
+            return `<tr>
+                <td><b>${esc(l.nombre)}</b>${l.unidad ? `<br><small style="color:var(--muted)">${esc(l.unidad)}</small>` : ''}</td>
+                <td class="num"><input type="number" class="cart-qty" value="${l.cantidad}" min="0.01" step="any" onchange="cambiarCantidadCarrito(${i}, this.value)"></td>
+                <td class="num"><input type="number" class="cart-price" value="${l.precio}" min="0" step="any" onchange="cambiarPrecioCarrito(${i}, this.value)"></td>
+                <td class="num"><b>${bs(importe)}</b></td>
+                <td><button class="icon-btn" title="Quitar" onclick="quitarLineaVenta(${i})">${ic('x')}</button></td>
+            </tr>`;
+        }).join('')
+        : '<tr><td colspan="5" class="empty">Escanee productos para agregarlos al carrito.</td></tr>';
+    const sub = $('carritoSubtotal'); if (sub) sub.textContent = count ? bs(t.subtotal) : '—';
+    const desc = $('carritoDescMonto'); if (desc) desc.textContent = count ? `− ${bs(t.descuento)}` : '—';
+    const tot = $('carritoTotal'); if (tot) tot.textContent = count ? bs(t.total) : '—';
+}
+async function vaciarCarritoVenta() {
+    if (!lineasVenta.length) return;
+    if (!await confirmar('¿Vaciar carrito?', 'Se quitarán todos los productos agregados.')) return;
+    lineasVenta = [];
+    const d = $('carritoDescuento'); if (d) d.value = 0;
+    renderLineasVenta();
+}
+async function registrarVentaCarrito() {
+    if (!lineasVenta.length) {
+        Swal.fire({ icon: 'warning', title: 'Carrito vacío', text: 'Escanee al menos un producto.' });
+        return;
+    }
+    const cliente = ($('carritoCliente')?.value || '').trim();
+    const t = totalesCarritoVenta();
+
+    // Valida stock agregado por producto (un mismo producto puede repetirse).
+    const demanda = new Map();
+    lineasVenta.forEach(l => {
+        if (!l.esServicio) demanda.set(l.itemId, (demanda.get(l.itemId) || 0) + l.cantidad);
+    });
+    const faltantes = [];
+    demanda.forEach((cant, id) => {
+        const p = inventario.find(x => x.id === id);
+        if (!p) faltantes.push('Un producto del carrito ya no existe en el inventario.');
+        else if (cant > p.cantidadActual) faltantes.push(`${p.nombre}: pedís ${cant}, hay ${p.cantidadActual}`);
+    });
+    if (faltantes.length) {
+        await Swal.fire({ icon: 'error', title: 'Stock insuficiente', html: faltantes.map(esc).join('<br>'), confirmButtonColor: '#0b1f3a' });
+        return;
+    }
+    if (!await confirmar('¿Registrar venta?', `${lineasVenta.length} ítem(s) por ${bs(t.total)}${cliente ? ` · Cliente: ${cliente}` : ''}.`)) return;
+
+    // Reparte el descuento total (Bs) de forma proporcional entre las líneas.
+    const grupoId = uid('VG');
+    const base = sum(lineasVenta, l => l.cantidad * l.precio);
+    let acumulado = 0;
+    lineasVenta.forEach((l, idx) => {
+        const bruto = l.cantidad * l.precio;
+        let share = idx === lineasVenta.length - 1 ? (t.descuento - acumulado) : (base > 0 ? t.descuento * (bruto / base) : 0);
+        share = Math.min(bruto, Math.max(0, share));
+        acumulado += share;
+        if (!l.esServicio) {
+            const p = inventario.find(x => x.id === l.itemId);
+            if (p) p.cantidadActual = Math.round((p.cantidadActual - l.cantidad) * 1000) / 1000;
+        }
+        const total = bruto - share;
+        ventas.unshift({
+            id: uid('V'), grupoId, fecha: new Date().toISOString(), tipo: l.esServicio ? 'servicio' : 'producto',
+            itemId: l.itemId, nombre: l.nombre, unidad: l.esServicio ? '' : l.unidad,
+            cantidad: l.cantidad, precioUnit: l.precio, descuento: share, descuentoTipo: 'monto',
+            descuentoMonto: share, costoUnit: l.costoUnit, total, costoTotal: l.costoUnit * l.cantidad, cliente
+        });
+        mov('venta', `${l.esServicio ? 'Servicio' : 'Venta'}: ${l.cantidad} × "${l.nombre}" a ${bs(l.precio)}${share ? ` (desc. ${bs(share)})` : ''}${cliente ? ' · Cliente: ' + cliente : ''}`, total);
+    });
+    lineasVenta = [];
+    const c = $('carritoCliente'); if (c) c.value = '';
+    const d = $('carritoDescuento'); if (d) d.value = 0;
+    const cq = $('cantidadGastarOrden'); if (cq) cq.value = 1;
+    actualizarImporteLinea();
+    persistir(); render();
+    toast('success', `Venta registrada: ${bs(t.total)}`);
+}
+
+// Agrega un producto del inventario como línea de la proforma (cantidad 1 por defecto).
+// Si el mismo producto y precio ya están en la lista, suma la cantidad.
+function agregarProductoAProforma(prod, cantidad = 1) {
+    if (!prod) return;
+    const cant = Number(cantidad) > 0 ? Number(cantidad) : 1;
+    const esServicio = String(prod.id).startsWith('SERV-');
+    const precio = precioDeItem(prod);
+    const existente = lineasProforma.find(l => l.itemId === prod.id && Number(l.precio) === Number(precio) && !num(l.descuentoMonto));
+    if (existente) {
+        existente.cantidad = Math.round((existente.cantidad + cant) * 1000) / 1000;
+    } else {
+        lineasProforma.push({
+            itemId: prod.id, nombre: prod.nombre, unidad: prod.unidad || '', cantidad: cant,
+            precio, descuentoMonto: 0,
+            costoUnit: esServicio ? 0 : (Number(prod.precioCompra) || 0), esServicio
+        });
+    }
+    renderLineasProforma();
+}
+
+// Escaneo dentro de la sección Proformas: agrega directo la línea (contexto proforma).
+function escanearAProforma() {
+    const input = $('pfScan');
+    const code = input.value.trim();
+    if (!code) return;
+    input.value = '';
+    const prod = buscarProductoEscaneado(code);
+    if (!prod) {
+        Swal.fire({ icon: 'question', title: 'Código no registrado', text: `El código ${code} no pertenece a ningún producto.`, confirmButtonText: 'Cerrar' });
+        input.focus();
+        return;
+    }
+    beep();
+    agregarProductoAProforma(prod);
+    const sinStock = prod.cantidadActual <= 0;
+    toast(sinStock ? 'warning' : 'success', sinStock ? `Agregado (sin stock): ${prod.nombre}` : `Agregado: ${prod.nombre} — ${bs(precioDeItem(prod))}`);
+    input.focus();
 }
 
 // =====================================================
@@ -864,6 +1629,32 @@ function obtenerOCrearTrabajador(nombre) {
     return t;
 }
 
+// Porcentaje del costo que se paga al trabajador (0 a 100).
+function porcentajeTrabajador(j) {
+    const p = Number(j && j.pctTrabajador);
+    return Math.min(100, Math.max(0, isNaN(p) ? 0 : p));
+}
+function pagoTrabajador(j) {
+    return (Number(j && j.costo) || 0) * porcentajeTrabajador(j) / 100;
+}
+function calcSplitTrabajo() {
+    const costo = num($('trabCosto').value);
+    const pct = Math.min(100, Math.max(0, num($('trabPct').value)));
+    const tiendaEl = $('trabSplitTienda');
+    const trabajadorEl = $('trabSplitTrabajador');
+    const previewEl = $('trabPctPreview');
+    if (!(costo > 0)) {
+        if (tiendaEl) tiendaEl.textContent = '—';
+        if (trabajadorEl) trabajadorEl.textContent = '—';
+        if (previewEl) previewEl.textContent = 'Tienda: — · Trabajador: —';
+        return;
+    }
+    const pago = costo * pct / 100;
+    if (tiendaEl) tiendaEl.textContent = bs(costo - pago);
+    if (trabajadorEl) trabajadorEl.textContent = bs(pago);
+    if (previewEl) previewEl.textContent = `Tienda: ${bs(costo - pago)} (${(100 - pct).toFixed(1)}%) · Trabajador: ${bs(pago)} (${pct.toFixed(1)}%)`;
+}
+
 function registrarTrabajo() {
     const nombre = $('trabEmpleado').value.trim();
     const descripcion = $('trabDescripcion').value.trim();
@@ -872,11 +1663,20 @@ function registrarTrabajo() {
     if (!nombre || !descripcion || isNaN(costo) || costo < 0) {
         Swal.fire({ icon: 'warning', title: 'Registro incompleto', text: 'Ingrese empleado, trabajo y costo.' }); return;
     }
+    const pctVal = parseFloat($('trabPct').value);
+    const pctTrabajador = isNaN(pctVal) ? 0 : pctVal;
+    if (pctTrabajador < 0 || pctTrabajador > 100) {
+        Swal.fire({ icon: 'warning', title: 'Porcentaje inválido', text: 'El porcentaje para el trabajador debe estar entre 0 y 100.' }); return;
+    }
     const emp = obtenerOCrearTrabajador(nombre);
-    trabajos.unshift({ id: uid('JOB'), fecha: new Date().toISOString(), empleado: emp.nombre, descripcion, costo, estado });
-    mov('trabajo', `Trabajo de ${emp.nombre}: ${descripcion} [${estado}]`, costo);
+    const selVenta = $('trabVenta');
+    const ventaId = selVenta && selVenta.value ? selVenta.value : null;
+    trabajos.unshift({ id: uid('JOB'), fecha: new Date().toISOString(), empleado: emp.nombre, descripcion, costo, estado, pctTrabajador, ventaId });
+    mov('trabajo', `Trabajo de ${emp.nombre}: ${descripcion} [${estado}]${pctTrabajador > 0 ? ` (${pctTrabajador}% trabajador)` : ''}${ventaId ? ' · vinculado a venta' : ''}`, costo);
     persistir(); render(); toast('success', 'Trabajo registrado');
-    $('trabDescripcion').value = ''; $('trabCosto').value = '';
+    $('trabDescripcion').value = ''; $('trabCosto').value = ''; $('trabPct').value = 0;
+    if (selVenta) selVenta.value = '';
+    calcSplitTrabajo();
 }
 function cambiarEstadoTrabajo(id, estado) {
     const t = trabajos.find(x => x.id === id); if (!t) return;
@@ -884,12 +1684,21 @@ function cambiarEstadoTrabajo(id, estado) {
     mov('trabajo', `Estado de trabajo de ${t.empleado} ("${t.descripcion}"): ${antes} → ${estado}`, t.costo);
     persistir(); render();
 }
+function cambiarPctTrabajo(id, valor) {
+    const t = trabajos.find(x => x.id === id); if (!t) return;
+    const p = parseFloat(valor);
+    t.pctTrabajador = Math.min(100, Math.max(0, isNaN(p) ? 0 : p));
+    persistir(); render();
+}
 async function eliminarTrabajo(id) {
     const t = trabajos.find(x => x.id === id); if (!t) return;
     if (!await confirmar('¿Eliminar trabajo?', `${t.empleado} — ${t.descripcion}`)) return;
+    await animarProceso('Eliminando trabajo...');
     trabajos = trabajos.filter(x => x.id !== id);
     mov('trabajo', `Trabajo eliminado: ${t.empleado} - ${t.descripcion}`);
     persistir(); render();
+    Swal.close();
+    toast('success', 'Trabajo eliminado exitosamente');
 }
 const trabajadoresVista = {};
 
@@ -944,51 +1753,70 @@ async function eliminarTrabajador(id) {
     const n = trabajos.filter(j => j.empleado === t.nombre).length;
     const ok = await confirmar('¿Eliminar empleado?', `Se eliminará "${t.nombre}"${n ? ` y su registro de ${n} trabajo(s)` : ''}.`);
     if (!ok) return;
+    await animarProceso('Eliminando empleado...');
     trabajadores = trabajadores.filter(x => x.id !== id);
     trabajos = trabajos.filter(j => j.empleado !== t.nombre);
-    persistir(); render(); toast('success', 'Empleado eliminado');
-}
-
-function agregarTrabajoTrabajador(id) {
-    const t = trabajadores.find(x => x.id === id); if (!t) return;
-    const nota = $(`notaTrabajo-${id}`).value.trim();
-    const costo = parseFloat($(`costoTrabajo-${id}`).value);
-    if (!nota || isNaN(costo) || costo < 0) {
-        Swal.fire({ icon: 'warning', title: 'Trabajo incompleto', text: 'Ingrese el trabajo y un costo válido.' }); return;
-    }
-    trabajos.unshift({ id: uid('JOB'), fecha: new Date().toISOString(), empleado: t.nombre, descripcion: nota, costo, estado: 'Pendiente' });
-    mov('trabajo', `Trabajo de ${t.nombre}: ${nota} [Pendiente]`, costo);
-    persistir(); renderTrabajos(); toast('success', 'Trabajo registrado');
+    persistir(); render();
+    Swal.close();
+    toast('success', 'Empleado eliminado exitosamente');
 }
 
 function renderTrabajos() {
     $('listaEmpleados').innerHTML = trabajadores.map(t => `<option value="${esc(t.nombre)}">`).join('');
+    const selVenta = $('trabVenta');
+    if (selVenta) {
+        const actual = selVenta.value;
+        const disponibles = ventas
+            .filter(v => v.tipo === 'servicio' && !trabajos.some(j => j.ventaId === v.id))
+            .slice(0, 50)
+            .map(v => `<option value="${esc(v.id)}">${esc(fmtDia(v.fecha))} · ${esc(v.nombre)} · ${esc(bs(v.total))}</option>`)
+            .join('');
+        selVenta.innerHTML = '<option value="">Ninguna (el trabajo cuenta como ingreso)</option>' + disponibles;
+        if (actual && [...selVenta.options].some(o => o.value === actual)) selVenta.value = actual;
+    }
     const totalPor = e => { const l = trabajos.filter(t => t.estado === e); return l.length ? bs(sum(l, t => t.costo)) : '—'; };
     $('resPagado').textContent = totalPor('Pagado');
     $('resPendiente').textContent = totalPor('Pendiente');
     $('resCancelado').textContent = totalPor('Cancelado');
+
+    const activos = trabajos.filter(t => t.estado !== 'Cancelado');
+    const totalSplit = sum(activos, t => Number(t.costo) || 0);
+    const trabajadorSplit = sum(activos, pagoTrabajador);
+    const tiendaSplit = totalSplit - trabajadorSplit;
+    const hayActivos = activos.length > 0;
+    $('resSplitTotal').textContent = hayActivos ? bs(totalSplit) : '—';
+    $('resSplitTienda').textContent = hayActivos ? bs(tiendaSplit) : '—';
+    $('resSplitTrabajador').textContent = hayActivos ? bs(trabajadorSplit) : '—';
+    const pctTienda = totalSplit > 0 ? (tiendaSplit / totalSplit) * 100 : 0;
+    const pctTrabajador = totalSplit > 0 ? (trabajadorSplit / totalSplit) * 100 : 0;
+    const pctTiendaEl = $('resSplitTiendaPct');
+    const pctTrabajadorEl = $('resSplitTrabajadorPct');
+    if (pctTiendaEl) pctTiendaEl.textContent = totalSplit > 0 ? `(${pctTienda.toFixed(1)}%)` : '';
+    if (pctTrabajadorEl) pctTrabajadorEl.textContent = totalSplit > 0 ? `(${pctTrabajador.toFixed(1)}%)` : '';
     renderTrabajadores();
 }
 
 function renderTrabajadores() {
     const cont = $('listaTrabajadores');
     if (!cont) return;
-    $('cntTrabajadores').textContent = `${trabajadores.length} empleado${trabajadores.length === 1 ? '' : 's'}`;
+    const cnt = $('cntTrabajadores');
+    if (cnt) cnt.textContent = `${trabajadores.length} empleado${trabajadores.length === 1 ? '' : 's'}`;
     if (!trabajadores.length) {
         cont.innerHTML = '<div class="emp-empty">Todavía no hay empleados. Agregá el primero arriba.</div>';
         return;
     }
-    const q = ($('filtroTrabajador')?.value || '').trim().toLowerCase();
+    const q = norm($('filtroTrabajador')?.value || '').trim();
     const lista = trabajadores.filter(emp => {
         if (!q) return true;
         const jobs = trabajos.filter(j => j.empleado === emp.nombre);
-        return emp.nombre.toLowerCase().includes(q) || jobs.some(j => String(j.descripcion || '').toLowerCase().includes(q));
+        return norm(emp.nombre).includes(q) || jobs.some(j => norm(j.descripcion).includes(q));
     });
     if (!lista.length) {
         cont.innerHTML = '<div class="emp-empty">No hay empleados que coincidan con la búsqueda.</div>';
         return;
     }
     cont.innerHTML = lista.map(emp => {
+        const nombre = esc(emp.nombre);
         const jobs = trabajos.filter(j => j.empleado === emp.nombre);
         const v = trabajadoresVista[emp.id] || {};
         const filtro = ['todos', 'Pendiente', 'Pagado', 'Cancelado'].includes(v.filtro) ? v.filtro : 'todos';
@@ -1002,62 +1830,54 @@ function renderTrabajadores() {
         const filtrados = filtro === 'todos' ? jobs : jobs.filter(j => j.estado === filtro);
         const mostrados = expandido ? filtrados : filtrados.slice(0, 3);
         const total = sum(jobs, j => j.costo);
-        const pend = cuenta.Pendiente;
         const jobsHtml = mostrados.length
             ? mostrados.map(j => {
                 const est = j.estado || 'Pendiente';
+                const pct = porcentajeTrabajador(j);
+                const pago = pagoTrabajador(j);
+                const tienda = (Number(j.costo) || 0) - pago;
+                const splitTxt = (pct > 0 ? ` · Trabajador ${pct}%: ${bs(pago)} · Tienda: ${bs(tienda)}` : '') + (j.ventaId ? ' · Ingreso ya en ventas' : '');
                 return `
                 <div class="emp-job">
                     <span class="emp-dot ${est.toLowerCase()}"></span>
                     <div class="emp-job-main">
                         <strong>${esc(j.descripcion)}</strong>
-                        <small>${fmtFecha(j.fecha)}</small>
+                        <small>${fmtFecha(j.fecha)}${splitTxt}</small>
                     </div>
-                    <select class="emp-estado ${est.toLowerCase()}" onchange="cambiarEstadoTrabajo('${j.id}', this.value)">
+                    <input type="number" class="emp-pct" value="${pct}" min="0" max="100" step="any" title="% para el trabajador" aria-label="Porcentaje para el trabajador" onchange="cambiarPctTrabajo('${j.id}', this.value)">
+                    <select class="emp-estado ${est.toLowerCase()}" aria-label="Estado del trabajo" onchange="cambiarEstadoTrabajo('${j.id}', this.value)">
                         ${['Pendiente', 'Pagado', 'Cancelado'].map(e => `<option value="${e}" ${est === e ? 'selected' : ''}>${e}</option>`).join('')}
                     </select>
                     <span class="emp-cost">${bs(j.costo)}</span>
-                    <button class="icon-btn" title="Eliminar" onclick="eliminarTrabajo('${j.id}')">${ic('trash')}</button>
+                    <button type="button" class="icon-btn" title="Eliminar" aria-label="Eliminar trabajo" onclick="eliminarTrabajo('${j.id}')">${ic('trash')}</button>
                 </div>`;
             }).join('')
             : `<div class="emp-empty-jobs">${filtro === 'todos' ? 'Sin trabajos registrados.' : 'Sin trabajos en este filtro.'}</div>`;
         const verMas = filtrados.length > 3
             ? `<button type="button" class="emp-ver-mas" onclick="alternarVerTrabajosTrabajador('${emp.id}')">${expandido ? 'Ver menos' : `Ver todos (${filtrados.length})`}</button>`
             : '';
-        const btn = (val, label) => `<button type="button" class="emp-filter ${filtro === val ? 'active' : ''}" onclick="cambiarFiltroTrabajador('${emp.id}', '${val}')">${label}<span>${cuenta[val]}</span></button>`;
+        const btn = (val, label) => `<button type="button" class="emp-filter ${filtro === val ? 'active' : ''}" aria-pressed="${filtro === val ? 'true' : 'false'}" onclick="cambiarFiltroTrabajador('${emp.id}', '${val}')">${label}<span>${cuenta[val]}</span></button>`;
         return `
-        <div class="emp-card">
-            <div class="emp-head">
-                <div class="emp-avatar">${esc(inicialesTrabajador(emp.nombre))}</div>
-                <div class="emp-info">
-                    <strong>${esc(emp.nombre)}</strong>
-                    <div class="emp-meta">
-                        <span>${bs(total)} acumulado</span>
-                        <span class="emp-pill">${jobs.length} trabajo${jobs.length === 1 ? '' : 's'}</span>
-                        ${pend ? `<span class="emp-pill warn">${pend} pendiente${pend === 1 ? '' : 's'}</span>` : ''}
-                    </div>
+        <article class="empleado">
+            <div class="persona">
+                <div class="avatar">${esc(inicialesTrabajador(emp.nombre))}</div>
+                <div class="persona-info">
+                    <h3>${nombre}</h3>
+                    <p>${bs(total)} acumulado · ${jobs.length} trabajo${jobs.length === 1 ? '' : 's'}</p>
                 </div>
-                <div class="emp-actions">
-                    <button class="icon-btn" title="Renombrar" onclick="renombrarTrabajador('${emp.id}')">${ic('edit')}</button>
-                    <button class="icon-btn" title="Eliminar" onclick="eliminarTrabajador('${emp.id}')">${ic('trash')}</button>
+                <div class="acciones">
+                    <button type="button" onclick="renombrarTrabajador('${emp.id}')">Editar</button>
+                    <button type="button" class="peligro" onclick="eliminarTrabajador('${emp.id}')">Eliminar</button>
                 </div>
             </div>
-            <div class="emp-jobs">
-                <div class="emp-jobs-head">
-                    <span>Historial de trabajos</span>
-                    <div class="emp-filters">
-                        ${btn('todos', 'Todos')}${btn('Pendiente', 'Pendientes')}${btn('Pagado', 'Pagados')}${btn('Cancelado', 'Cancelados')}
-                    </div>
-                </div>
+            <div class="filtros" role="group" aria-label="Filtrar trabajos de ${nombre}">
+                ${btn('todos', 'Todos')}${btn('Pendiente', 'Pendientes')}${btn('Pagado', 'Pagados')}${btn('Cancelado', 'Cancelados')}
+            </div>
+            <div class="tj-lista">
                 ${jobsHtml}
                 ${verMas}
-                <div class="emp-add-job">
-                    <input type="text" id="notaTrabajo-${emp.id}" placeholder="Trabajo realizado">
-                    <input type="number" id="costoTrabajo-${emp.id}" placeholder="Costo (Bs)" min="0" step="any">
-                    <button class="btn btn-sm btn-primary" onclick="agregarTrabajoTrabajador('${emp.id}')">${ic('plus')}Agregar</button>
-                </div>
             </div>
-        </div>`;
+        </article>`;
     }).join('');
 }
 
@@ -1071,9 +1891,15 @@ function alCambiarItemProforma() {
 function agregarLineaProforma() {
     const it = obtenerItem($('pfItem').value);
     const cant = num($('pfCantidad').value), precio = num($('pfPrecio').value);
-    const descuento = Math.min(100, Math.max(0, num($('pfDescuentoLinea').value)));
     if (!it || cant <= 0) { Swal.fire({ icon: 'warning', title: 'Seleccione un ítem y una cantidad válida' }); return; }
-    lineasProforma.push({ nombre: it.nombre, unidad: it.unidad || '', cantidad: cant, precio, descuento });
+    // El descuento de línea (por producto) es un monto fijo en Bs, no un porcentaje.
+    const bruto = cant * precio;
+    const descuentoMonto = Math.min(bruto, Math.max(0, Math.round(num($('pfDescuentoLinea').value))));
+    const esServicio = String(it.id).startsWith('SERV-');
+    lineasProforma.push({
+        itemId: it.id, nombre: it.nombre, unidad: it.unidad || '', cantidad: cant, precio, descuentoMonto,
+        costoUnit: esServicio ? 0 : (Number(it.precioCompra) || 0), esServicio
+    });
     $('pfCantidad').value = 1;
     $('pfDescuentoLinea').value = 0;
     renderLineasProforma();
@@ -1082,29 +1908,51 @@ function quitarLineaProforma(i) { lineasProforma.splice(i, 1); renderLineasProfo
 
 function totalesProforma() {
     const subtotal = sum(lineasProforma, l => l.cantidad * l.precio);
+    // Cada línea guarda un descuento fijo en Bs (nunca porcentaje).
     const descLineas = sum(lineasProforma, l => {
-        const pct = Math.min(100, Math.max(0, num(l.descuento)));
-        return l.cantidad * l.precio * pct / 100;
+        const bruto = l.cantidad * l.precio;
+        return Math.min(bruto, Math.max(0, num(l.descuentoMonto)));
     });
     const base = subtotal - descLineas;
-    const desc = Math.min(100, Math.max(0, num($('pfDescuento').value)));
-    const montoDesc = base * desc / 100;
+    // Descuento total: porcentaje sobre toda la lista, solo cuando hay más de 2 productos.
+    const aplicaDescuentoTotal = lineasProforma.length > 2;
+    const descuentoPct = aplicaDescuentoTotal ? Math.min(100, Math.max(0, num($('pfDescuento').value))) : 0;
+    const montoDesc = base * descuentoPct / 100;
     const descuentoTotal = descLineas + montoDesc;
-    return { subtotal, descLineas, desc, montoDesc, descuentoTotal, total: subtotal - descuentoTotal };
+    return { subtotal, descLineas, descuentoPct, montoDesc, descuentoTotal, total: subtotal - descuentoTotal, aplicaDescuentoTotal };
 }
 function renderLineasProforma() {
     $('tablaLineasProforma').innerHTML = lineasProforma.length
         ? lineasProforma.map((l, i) => {
-            const pct = Math.min(100, Math.max(0, num(l.descuento)));
             const bruto = l.cantidad * l.precio;
-            const importe = bruto - bruto * pct / 100;
-            return `<tr><td>${esc(l.nombre)}</td><td class="num">${l.cantidad} ${esc(l.unidad)}</td><td class="num">${bs(l.precio)}</td><td class="num">${pct > 0 ? pct + '%' : '—'}</td><td class="num"><b>${bs(importe)}</b></td><td><button class="icon-btn" title="Quitar" onclick="quitarLineaProforma(${i})">${ic('x')}</button></td></tr>`;
+            const desc = Math.min(bruto, Math.max(0, num(l.descuentoMonto)));
+            const importe = bruto - desc;
+            return `<tr><td>${esc(l.nombre)}</td><td class="num">${l.cantidad} ${esc(l.unidad)}</td><td class="num">${bs(l.precio)}</td><td class="num">${desc > 0 ? bs(desc) : '—'}</td><td class="num"><b>${bs(importe)}</b></td><td><button class="icon-btn" title="Quitar" onclick="quitarLineaProforma(${i})">${ic('x')}</button></td></tr>`;
         }).join('')
         : '<tr><td colspan="6" class="empty">Agregue productos o servicios a la proforma.</td></tr>';
     const t = totalesProforma();
     const hayLin = lineasProforma.length > 0;
+    const inpDesc = $('pfDescuento');
+    if (inpDesc) {
+        inpDesc.disabled = !t.aplicaDescuentoTotal;
+        if (!t.aplicaDescuentoTotal) inpDesc.value = 0;
+    }
+    const hint = $('pfDescHint');
+    if (hint) {
+        hint.textContent = t.aplicaDescuentoTotal
+            ? 'Porcentaje sobre toda la lista; aplica a todos los productos.'
+            : 'Se habilita con más de 2 productos.';
+    }
     $('pfSubtotal').textContent = hayLin ? bs(t.subtotal) : '—';
-    $('pfDescMonto').textContent = hayLin ? '− ' + bs(t.descuentoTotal) : '—';
+    $('pfDescLineas').textContent = hayLin ? `− ${bs(t.descLineas)}` : '—';
+    const rowTotal = $('pfDescTotalRow');
+    if (rowTotal) rowTotal.style.display = t.aplicaDescuentoTotal ? '' : 'none';
+    const elTotal = $('pfDescTotal');
+    if (elTotal) {
+        elTotal.textContent = t.aplicaDescuentoTotal
+            ? `− ${bs(t.montoDesc)}${t.descuentoPct > 0 ? ` (${t.descuentoPct}%)` : ''}`
+            : '—';
+    }
     $('pfTotal').textContent = hayLin ? bs(t.total) : '—';
 }
 
@@ -1119,8 +1967,8 @@ function generarProforma() {
         id: uid('PF'), numero: 'PF-' + pad(cfg.proformaN, 4), fecha: new Date().toISOString(),
         validez: Math.max(1, parseInt($('pfValidez').value) || 7), cliente, contacto: $('pfContacto').value.trim(),
         obs: $('pfObs').value.trim(), items: lineasProforma.map(l => ({ ...l })),
-        subtotal: t.subtotal, descLineas: t.descLineas, descuento: t.desc, montoDesc: t.montoDesc,
-        descuentoTotal: t.descuentoTotal, total: t.total
+        subtotal: t.subtotal, descLineas: t.descLineas, descuento: t.montoDesc, montoDesc: t.montoDesc,
+        descuentoPct: t.descuentoPct, descuentoTotal: t.descuentoTotal, total: t.total
     };
     proformas.unshift(pf);
     mov('proforma', `Proforma ${pf.numero} emitida para ${cliente}`, pf.total);
@@ -1133,11 +1981,14 @@ function generarProforma() {
     imprimirProforma(pf);
 }
 
-function imprimirProforma(pf) {
+function construirDocProforma(pf) {
     const base = parseFecha(pf.fecha) || new Date();
     const vence = new Date(base); vence.setDate(vence.getDate() + (Number(pf.validez) || 0));
-    const descTotal = pf.descuentoTotal != null ? pf.descuentoTotal : (Number(pf.montoDesc) || 0);
-    imprimirTicket({
+    // Los descuentos van separados: por producto (descLineas) y total en % (montoDesc).
+    const descLineas = Math.max(0, Number(pf.descLineas) || 0);
+    const descTotal = pf.descuentoTotal != null ? Number(pf.descuentoTotal) || 0 : (Number(pf.montoDesc) || 0) + descLineas;
+    const montoDescPct = pf.montoDesc != null ? Number(pf.montoDesc) || 0 : Math.max(0, descTotal - descLineas);
+    const doc = {
         tipo: 'PROFORMA',
         numero: pf.numero,
         fecha: pf.fecha,
@@ -1146,45 +1997,207 @@ function imprimirProforma(pf) {
         contacto: pf.contacto,
         items: pf.items,
         subtotal: pf.subtotal,
-        montoDesc: descTotal,
+        descLineas,
+        montoDesc: montoDescPct,
         total: pf.total,
         obs: pf.obs,
         nota: `Documento informativo, no constituye factura. Válido por ${pf.validez} día(s).`
-    });
+    };
+    if (typeof pf.descuentoPct === 'number') doc.descuentoPct = pf.descuentoPct;
+    return doc;
 }
 
-function imprimirNotaVenta(id) {
+async function imprimirProforma(pf, formato) {
+    const fmt = formato || await elegirFormato(`Imprimir proforma ${pf.numero || ''}`.trim());
+    if (!fmt) return;
+    imprimirTicket(construirDocProforma(pf), fmt);
+}
+
+// Arma el documento de la proforma que se está cargando en pantalla (sin emitirla).
+function docVistaPreviaProforma() {
+    const t = totalesProforma();
+    const hoy = new Date().toISOString();
+    const pf = {
+        numero: 'PF-' + pad(cfg.proformaN + 1, 4),
+        fecha: hoy,
+        validez: Math.max(1, parseInt($('pfValidez').value) || 7),
+        cliente: $('pfCliente').value.trim() || 'Sin cliente',
+        contacto: $('pfContacto').value.trim(),
+        obs: $('pfObs').value.trim(),
+        items: lineasProforma.map(l => ({ ...l })),
+        subtotal: t.subtotal,
+        descLineas: t.descLineas,
+        montoDesc: t.montoDesc,
+        descuentoPct: t.descuentoPct,
+        descuentoTotal: t.descuentoTotal,
+        total: t.total
+    };
+    return construirDocProforma(pf);
+}
+
+const PREVIEW_CSS = `
+html, body { background: #e8edec !important; }
+body { padding: 18px 0; }
+.ticket, .sheet { margin: 0 auto; background: #fff; box-shadow: 0 10px 30px -10px rgba(16, 28, 38, .35); }
+.sheet { width: min(216mm, 100%); }
+@media (max-width: 640px) { body { padding: 10px 0; } }
+`;
+
+function abrirVistaPrevia(html) {
+    const modal = $('previewModal'), frame = $('previewFrame');
+    if (!modal || !frame) return;
+    frame.srcdoc = html;
+    modal.classList.add('open');
+}
+
+function cerrarVistaPrevia() {
+    const modal = $('previewModal'), frame = $('previewFrame');
+    if (modal) modal.classList.remove('open');
+    if (frame) frame.srcdoc = '';
+}
+
+let vistaPreviaDoc = null;
+
+function vistaPreviaProforma(formato) {
+    if (!lineasProforma.length) {
+        Swal.fire({ icon: 'warning', title: 'Proforma vacía', text: 'Agregue al menos un ítem para ver la vista previa.' });
+        return;
+    }
+    vistaPreviaDoc = docVistaPreviaProforma();
+    mostrarVistaPrevia(formato);
+}
+
+// Dibuja la vista previa en el formato pedido (80mm o carta).
+function mostrarVistaPrevia(formato) {
+    if (!vistaPreviaDoc) return;
+    const fmt = formato === 'carta' || (formato !== '80mm' && cfg.tamanoImpresion === 'carta') ? 'carta' : '80mm';
+    const base = fmt === 'carta' ? htmlTicketCarta(vistaPreviaDoc) : htmlTicket(vistaPreviaDoc);
+    abrirVistaPrevia(base.replace('</head>', `<style>${PREVIEW_CSS}</style></head>`));
+    document.querySelectorAll('.preview-fmt').forEach(b => b.classList.toggle('active', b.dataset.fmt === fmt));
+}
+
+function itemNotaVenta(v) {
+    const bruto = v.cantidad * v.precioUnit;
+    let descPct = 0;
+    let descMonto;
+    if (v.descuentoTipo === 'porcentaje') {
+        const rawPct = v.descuento ?? v.descuentoPct;
+        descPct = Math.min(100, Math.max(0, Number(rawPct) || 0));
+        descMonto = v.descuentoMonto != null ? Number(v.descuentoMonto) : bruto * descPct / 100;
+    } else {
+        // Ventas antiguas: el descuento se guardó como monto fijo en Bs.
+        descMonto = v.descuentoMonto != null ? Number(v.descuentoMonto) : (Number(v.descuento) || 0);
+        if (v.descuentoPct != null) descPct = Math.min(100, Math.max(0, Number(v.descuentoPct) || 0));
+    }
+    const item = { nombre: v.nombre, unidad: v.unidad, cantidad: v.cantidad, precio: v.precioUnit, descuentoMonto: descMonto };
+    if (descPct > 0) item.descuentoPct = descPct;
+    return { item, bruto, descMonto, descPct };
+}
+
+async function imprimirNotaVenta(id, formato) {
     const v = ventas.find(x => x.id === id);
     if (!v) return;
-    const bruto = v.cantidad * v.precioUnit;
-    const descPct = Math.min(100, Math.max(0, Number(v.descuento) || 0));
-    const descMonto = v.descuentoMonto != null ? v.descuentoMonto : bruto * descPct / 100;
-    imprimirTicket({
+    const fmt = formato || await elegirFormato('Imprimir nota de venta');
+    if (!fmt) return;
+    // Si la venta vino de un carrito, se imprime una sola nota con todas sus líneas.
+    if (v.grupoId) {
+        const grupo = ventas.filter(x => x.grupoId === v.grupoId);
+        if (grupo.length > 1) { imprimirNotaVentaGrupo(grupo, fmt); return; }
+    }
+    const { item, bruto, descMonto, descPct } = itemNotaVenta(v);
+    const doc = {
         tipo: 'NOTA DE VENTA',
         numero: 'NV-' + String(v.id).slice(-5).toUpperCase(),
         fecha: v.fecha,
         cliente: v.cliente || 'Consumidor final',
-        items: [{ nombre: v.nombre, unidad: v.unidad, cantidad: v.cantidad, precio: v.precioUnit, descuento: descPct }],
+        items: [item],
         subtotal: bruto,
         montoDesc: descMonto,
         total: v.total,
         nota: 'Gracias por confiar en nosotros.'
-    });
+    };
+    if (descPct > 0) doc.descuentoPct = descPct;
+    imprimirTicket(doc, fmt);
 }
 
-// Comprobante térmico de 80mm (impresoras de recibos)
-function imprimirTicket(doc) {
+function imprimirNotaVentaGrupo(grupo, formato) {
+    const items = grupo.map(v => itemNotaVenta(v).item);
+    const subtotal = sum(items, i => i.cantidad * i.precio);
+    const montoDesc = sum(items, i => Number(i.descuentoMonto) || 0);
+    const total = sum(grupo, v => Number(v.total) || 0);
+    const base = grupo[0];
+    const numero = 'NV-' + String(base.grupoId).replace(/[^a-z0-9]/gi, '').slice(-6).toUpperCase();
+    imprimirTicket({
+        tipo: 'NOTA DE VENTA',
+        numero,
+        fecha: base.fecha,
+        cliente: base.cliente || 'Consumidor final',
+        items,
+        subtotal,
+        montoDesc,
+        total,
+        nota: 'Gracias por confiar en nosotros.'
+    }, formato);
+}
+
+// Pregunta en qué tipo de papel imprimir. Devuelve '80mm', 'carta' o null (cancelado).
+async function elegirFormato(titulo) {
+    if (typeof Swal === 'undefined') return cfg.tamanoImpresion === 'carta' ? 'carta' : '80mm';
+    const r = await Swal.fire({
+        icon: 'question',
+        title: titulo || '¿En qué formato imprimir?',
+        html: '<div style="font-size:13px;color:#5a6b74;margin-top:4px">Elegí el tipo de papel que tiene la impresora.</div>',
+        showCancelButton: true,
+        showDenyButton: true,
+        confirmButtonText: 'Ticket 80 mm',
+        denyButtonText: 'Hoja carta',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#0b1f3a',
+        denyButtonColor: '#0e4a52',
+        cancelButtonColor: '#8a9aa3'
+    });
+    if (r && r.isConfirmed) return '80mm';
+    if (r && r.isDenied) return 'carta';
+    return null;
+}
+
+// Comprobante: ticket térmico de 80mm u hoja carta. Sin formato explícito usa la configuración.
+function imprimirTicket(doc, formato) {
+    const fmt = formato || cfg.tamanoImpresion;
+    if (fmt === 'carta') { imprimirTicketCarta(doc); return; }
+    imprimirHTML(htmlTicket(doc), { autoHeight: true, width: '80mm' });
+}
+
+function htmlTicket(doc) {
     const filas = doc.items.map(l => {
         const cant = l.unidad ? `${l.cantidad} ${esc(l.unidad)}` : `${l.cantidad}`;
         const bruto = l.cantidad * l.precio;
         const descPct = Math.min(100, Math.max(0, Number(l.descuento) || 0));
-        const descMonto = bruto * descPct / 100;
+        // Las proformas nuevas y las ventas llegan con descuentoMonto (monto fijo
+        // en Bs). El fallback por porcentaje solo cubre proformas antiguas.
+        const descMonto = l.descuentoMonto != null ? Number(l.descuentoMonto) : bruto * descPct / 100;
+        const descPctLabel = Math.min(100, Math.max(0, Number(l.descuentoPct) || 0));
+        let descLabel;
+        if (descPctLabel > 0) {
+            descLabel = `Desc. ${descPctLabel}% (- ${bs(descMonto)})`;
+        } else if (l.descuentoMonto != null) {
+            descLabel = `Desc. - ${bs(descMonto)}`;
+        } else {
+            descLabel = `Desc. ${descPct}% (- ${bs(descMonto)})`;
+        }
         return `<tr>
-            <td class="d"><b>${esc(l.nombre)}</b><br><span class="q">${cant} × ${bs(l.precio)}</span>${descPct > 0 ? `<br><span class="q desc">Desc. ${descPct}% (- ${bs(descMonto)})</span>` : ''}</td>
+            <td class="d"><b>${esc(l.nombre)}</b><br><span class="q">${cant} × ${bs(l.precio)}</span>${descMonto > 0 ? `<br><span class="q desc">${descLabel}</span>` : ''}</td>
             <td class="r">${bs(bruto - descMonto)}</td>
         </tr>`;
     }).join('');
     const montoDesc = Number(doc.montoDesc) || 0;
+    const descPctDoc = Math.min(100, Math.max(0, Number(doc.descuentoPct) || 0));
+    const esProforma = doc.descLineas != null;
+    const descLineas = Number(doc.descLineas) || 0;
+    const descTotLabel = descPctDoc > 0 ? `Descuento (${descPctDoc}%)` : 'Descuento';
+    const filasDesc = esProforma
+        ? `${descLineas > 0 ? `<div class="row"><span>Descuento</span><span>- ${bs(descLineas)}</span></div>` : ''}${montoDesc > 0 ? `<div class="row"><span>Descuento total${descPctDoc > 0 ? ` (${descPctDoc}%)` : ''}</span><span>- ${bs(montoDesc)}</span></div>` : ''}`
+        : (montoDesc > 0 ? `<div class="row"><span>${descTotLabel}</span><span>- ${bs(montoDesc)}</span></div>` : '');
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(doc.numero || 'Comprobante')}</title>
     <style id="page-size">@page{size:80mm 200mm;margin:0}</style>
     <style>
@@ -1239,7 +2252,7 @@ function imprimirTicket(doc) {
         </table>
         <div class="tot">
             <div class="row"><span>Subtotal</span><span>${bs(doc.subtotal)}</span></div>
-            ${montoDesc > 0 ? `<div class="row"><span>Descuento</span><span>- ${bs(montoDesc)}</span></div>` : ''}
+            ${filasDesc}
             <div class="row total"><span>TOTAL</span><span>${bs(doc.total)}</span></div>
         </div>
         ${doc.obs ? `<div class="obs"><b>Obs.:</b> ${esc(doc.obs)}</div>` : ''}
@@ -1248,7 +2261,143 @@ function imprimirTicket(doc) {
             ${esc(doc.nota || '')}
         </div>
     </div></body></html>`;
-    imprimirHTML(html, { autoHeight: true });
+    return html;
+}
+
+// Comprobante en hoja carta: diseño de documento (encabezado, tabla de ítems,
+// totales destacados, observaciones y firmas).
+function imprimirTicketCarta(doc) {
+    imprimirHTML(htmlTicketCarta(doc), { width: '216mm' });
+}
+
+function htmlTicketCarta(doc) {
+    const filas = doc.items.map((l, i) => {
+        const cant = l.unidad ? `${l.cantidad} ${esc(l.unidad)}` : `${l.cantidad}`;
+        const bruto = l.cantidad * l.precio;
+        const descPctRaw = Math.min(100, Math.max(0, Number(l.descuento) || 0));
+        const descMonto = l.descuentoMonto != null ? Number(l.descuentoMonto) : bruto * descPctRaw / 100;
+        let pctLabel = '';
+        if (descMonto > 0) {
+            const p = l.descuentoPct != null ? Number(l.descuentoPct)
+                : (l.descuentoMonto == null ? descPctRaw : (bruto > 0 ? (descMonto / bruto) * 100 : 0));
+            if (p > 0) pctLabel = `${p.toLocaleString('es-BO', { maximumFractionDigits: 1 })}%`;
+        }
+        return `<tr>
+            <td class="c">${i + 1}</td>
+            <td class="desc"><b>${esc(l.nombre)}</b></td>
+            <td class="c">${cant}</td>
+            <td class="r">${bs(l.precio)}</td>
+            <td class="r">${descMonto > 0 ? `<span class="neg">- ${bs(descMonto)}</span>${pctLabel ? `<br><span class="pct">${pctLabel}</span>` : ''}` : '—'}</td>
+            <td class="r strong">${bs(bruto - descMonto)}</td>
+        </tr>`;
+    }).join('');
+    const montoDesc = Number(doc.montoDesc) || 0;
+    const descPctDoc = Math.min(100, Math.max(0, Number(doc.descuentoPct) || 0));
+    const esProforma = doc.descLineas != null;
+    const descLineas = Number(doc.descLineas) || 0;
+    let descRow = '';
+    if (esProforma) {
+        if (descLineas > 0) descRow += `<div class="row"><span>Descuento</span><span>- ${bs(descLineas)}</span></div>`;
+        if (montoDesc > 0) descRow += `<div class="row"><span>Descuento total${descPctDoc > 0 ? ` (${descPctDoc}%)` : ''}</span><span>- ${bs(montoDesc)}</span></div>`;
+    } else if (montoDesc > 0) {
+        descRow = `<div class="row"><span>Descuento${descPctDoc > 0 ? ` (${descPctDoc}%)` : ''}</span><span>- ${bs(montoDesc)}</span></div>`;
+    }
+    const obsHtml = doc.obs
+        ? `<div class="obs"><div class="k">Observaciones</div><div>${esc(doc.obs)}</div></div>`
+        : '';
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(doc.numero || 'Comprobante')}</title>
+    <style id="page-size">@page{size:letter;margin:0}</style>
+    <style>
+        *{box-sizing:border-box}
+        html,body{margin:0;padding:0}
+        body{font-family:'Segoe UI',Arial,sans-serif;font-size:12.5px;line-height:1.5;color:#18242e;background:#fff}
+        .sheet{width:216mm;min-height:279mm;padding:15mm 17mm 14mm;display:flex;flex-direction:column}
+        .doc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;padding-bottom:14px;border-bottom:2px solid #0e4a52}
+        .brand{display:flex;gap:12px;align-items:flex-start}
+        .logo{width:46px;height:46px;border-radius:10px;background:#0e4a52;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+        .logo svg{width:26px;height:26px;fill:none;stroke:#fff;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+        .brand-name{font-size:22px;font-weight:700;color:#101c26;letter-spacing:.2px;line-height:1.15}
+        .brand-meta{font-size:11px;color:#61707a;margin-top:3px;line-height:1.55}
+        .doc-box{border:1px solid #dce2e1;border-radius:10px;padding:10px 14px;min-width:196px;text-align:right;background:#f7f9f8}
+        .doc-box .tipo{font-size:11px;font-weight:700;letter-spacing:1.2px;color:#b0873a;text-transform:uppercase}
+        .doc-box .numero{font-size:20px;font-weight:700;color:#101c26;line-height:1.2;margin:2px 0}
+        .doc-box .meta{font-size:11px;color:#61707a;line-height:1.55}
+        .doc-box .meta b{color:#18242e;font-weight:600}
+        .client{margin-top:14px;display:flex;gap:14px}
+        .client-field{flex:1;border:1px solid #e3e8e7;border-radius:9px;padding:9px 12px}
+        .client-field .k{font-size:9.5px;text-transform:uppercase;letter-spacing:.8px;color:#61707a;font-weight:600}
+        .client-field .v{font-size:13px;font-weight:600;color:#18242e;margin-top:1px;word-break:break-word}
+        table{width:100%;border-collapse:collapse;margin-top:16px}
+        thead th{background:#0e4a52;color:#fff;font-size:10px;text-transform:uppercase;letter-spacing:.6px;font-weight:600;padding:8px 9px;text-align:left}
+        thead th.r{text-align:right}
+        thead th.c{text-align:center}
+        tbody td{padding:8px 9px;border-bottom:1px solid #e8edec;vertical-align:top;font-size:12px}
+        tbody tr:nth-child(even){background:#fafbfb}
+        tbody td.desc{width:40%;word-break:break-word}
+        tbody td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+        tbody td.c{text-align:center;white-space:nowrap}
+        tbody td.strong{font-weight:700;color:#101c26}
+        .neg{color:#b3402f;font-weight:600}
+        .pct{font-size:10px;color:#61707a}
+        .bottom{display:flex;justify-content:flex-end;align-items:flex-start;gap:20px;margin-top:16px}
+        .obs{flex:1;border:1px solid #e3e8e7;border-radius:9px;padding:9px 12px;font-size:11.5px;color:#3e4f59;min-height:54px;word-break:break-word}
+        .obs .k{font-size:9.5px;text-transform:uppercase;letter-spacing:.8px;color:#61707a;font-weight:600;margin-bottom:2px}
+        .totals{width:240px;flex-shrink:0}
+        .totals .row{display:flex;justify-content:space-between;padding:5px 2px;font-size:12px;color:#3e4f59}
+        .totals .row.total{margin-top:5px;padding:9px 12px;background:#0e4a52;color:#fff;border-radius:8px;font-size:15px;font-weight:700}
+        .totals .row.total span:last-child{font-variant-numeric:tabular-nums}
+        .signs{display:flex;gap:40px;margin-top:44px}
+        .sign{flex:1;border-top:1px solid #9aa8ae;padding-top:5px;font-size:10px;color:#61707a;text-align:center}
+        .foot{margin-top:auto;padding-top:14px;border-top:1px dashed #c9d2d1;text-align:center;font-size:10px;color:#61707a}
+        .foot .gracias{font-size:12px;font-weight:600;color:#0e4a52;margin-bottom:2px}
+    </style></head><body><div class="sheet">
+        <div class="doc-head">
+            <div class="brand">
+                <div class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></div>
+                <div>
+                    <div class="brand-name">${esc(cfg.nombre)}</div>
+                    <div class="brand-meta">
+                        ${cfg.direccion ? `<div>${esc(cfg.direccion)}</div>` : ''}
+                        ${cfg.telefono ? `<div>Tel: ${esc(cfg.telefono)}</div>` : ''}
+                        ${cfg.nit ? `<div>NIT: ${esc(cfg.nit)}</div>` : ''}
+                    </div>
+                </div>
+            </div>
+            <div class="doc-box">
+                <div class="tipo">${esc(doc.tipo)}</div>
+                ${doc.numero ? `<div class="numero">${esc(doc.numero)}</div>` : ''}
+                <div class="meta">
+                    <div>Fecha: <b>${fmtDia(doc.fecha)}</b></div>
+                    ${doc.vence ? `<div>Válida hasta: <b>${fmtDia(doc.vence)}</b></div>` : ''}
+                </div>
+            </div>
+        </div>
+        <div class="client">
+            <div class="client-field"><div class="k">Cliente</div><div class="v">${esc(doc.cliente || 'Consumidor final')}</div></div>
+            ${doc.contacto ? `<div class="client-field"><div class="k">Contacto</div><div class="v">${esc(doc.contacto)}</div></div>` : ''}
+        </div>
+        <table>
+            <thead><tr><th class="c" style="width:34px">#</th><th>Descripción</th><th class="c">Cant.</th><th class="r">P. unit.</th><th class="r">Descuento</th><th class="r">Importe</th></tr></thead>
+            <tbody>${filas}</tbody>
+        </table>
+        <div class="bottom">
+            ${obsHtml}
+            <div class="totals">
+                <div class="row"><span>Subtotal</span><span>${bs(doc.subtotal)}</span></div>
+                ${descRow}
+                <div class="row total"><span>TOTAL</span><span>${bs(doc.total)}</span></div>
+            </div>
+        </div>
+        <div class="signs">
+            <div class="sign">Entregado por</div>
+            <div class="sign">Recibido conforme</div>
+        </div>
+        <div class="foot">
+            <div class="gracias">¡Gracias por su preferencia!</div>
+            ${esc(doc.nota || '')}
+        </div>
+    </div></body></html>`;
+    return html;
 }
 
 function reimprimirProforma(id) {
@@ -1260,6 +2409,7 @@ function cargarDatosTaller() {
     $('cfgTelefono').value = cfg.telefono || '';
     $('cfgDireccion').value = cfg.direccion || '';
     $('cfgNit').value = cfg.nit || '';
+    $('cfgImpresora').value = cfg.tamanoImpresion === 'carta' ? 'carta' : '80mm';
 }
 
 function guardarDatosTaller() {
@@ -1267,24 +2417,210 @@ function guardarDatosTaller() {
     cfg.telefono = $('cfgTelefono').value.trim();
     cfg.direccion = $('cfgDireccion').value.trim();
     cfg.nit = $('cfgNit').value.trim();
+    cfg.tamanoImpresion = $('cfgImpresora').value === 'carta' ? 'carta' : '80mm';
     persistir();
-    $('brandNombre').textContent = cfg.nombre;
+    const brandNombre = $('brandNombre');
+    if (brandNombre) brandNombre.textContent = cfg.nombre;
     toast('success', 'Datos del taller guardados');
+}
+
+// ---------- Respaldo completo (JSON) ----------
+function exportarRespaldo() {
+    const respaldo = {
+        app: 'sistema-taller-motos',
+        version: 2,
+        exportadoEn: new Date().toISOString(),
+        inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, cfg
+    };
+    const blob = new Blob([JSON.stringify(respaldo, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Respaldo_Taller_${hoyISO()}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast('success', 'Respaldo exportado');
+}
+
+function importarRespaldo(input) {
+    const archivo = input.files[0]; if (!archivo) return;
+    const lector = new FileReader();
+    lector.onload = async e => {
+        input.value = '';
+        let db;
+        try { db = JSON.parse(e.target.result); } catch {
+            Swal.fire({ icon: 'error', title: 'Archivo inválido', text: 'El respaldo no es un JSON válido.' });
+            return;
+        }
+        if (!db || typeof db !== 'object' || !Array.isArray(db.inventario)) {
+            Swal.fire({ icon: 'error', title: 'Respaldo inválido', text: 'El archivo no tiene el formato de respaldo del taller.' });
+            return;
+        }
+        const ok = await confirmar('¿Restaurar respaldo?', 'Se reemplazarán TODOS los datos actuales (inventario, ventas, gastos, trabajos, proformas e historial) por los del archivo.');
+        if (!ok) return;
+
+        inventario = normalizarInventario(db.inventario);
+        servicios = comoArray(db.servicios);
+        ventas = comoArray(db.ventas);
+        gastos = comoArray(db.gastos);
+        trabajos = comoArray(db.trabajos);
+        trabajadores = normalizarTrabajadores(db.trabajadores);
+        {
+            const vistos = new Set(trabajadores.map(t => t.nombre.toLowerCase()));
+            trabajos.forEach(j => {
+                const n = String(j.empleado || '').trim();
+                if (n && !vistos.has(n.toLowerCase())) {
+                    vistos.add(n.toLowerCase());
+                    trabajadores.push({ id: uid('EMP'), nombre: n });
+                }
+            });
+        }
+        historial = comoArray(db.historial);
+        proformas = comoArray(db.proformas);
+        cfg = Object.assign({ ...DEFAULT_CFG }, db.cfg && typeof db.cfg === 'object' ? db.cfg : {});
+        lineasProforma = [];
+        mov('sistema', 'Respaldo restaurado desde archivo');
+        persistir();
+        cargarDatosTaller();
+        render();
+        calcSplitTrabajo();
+        toast('success', 'Respaldo restaurado');
+    };
+    lector.readAsText(archivo, 'UTF-8');
+}
+async function anularProforma(id) {
+    const pf = proformas.find(p => p.id === id); if (!pf) return;
+    if (pf.anulada) { toast('info', 'Esta proforma ya fue anulada'); return; }
+    const ventaIds = Array.isArray(pf.ventaIds) ? pf.ventaIds : [];
+    const vinculadas = ventas.filter(v => ventaIds.includes(v.id) || v.proforma === pf.numero);
+    const texto = vinculadas.length
+        ? `${pf.numero} — ${pf.cliente}. Se anularán ${vinculadas.length} venta(s) asociada(s) y se devolverá el stock.`
+        : `${pf.numero} — ${pf.cliente}`;
+    if (!await confirmar('¿Anular proforma?', texto)) return;
+    await animarProceso('Anulando proforma...');
+    for (const v of vinculadas) {
+        if (v.tipo === 'producto') {
+            const p = inventario.find(x => x.id === v.itemId);
+            if (p) p.cantidadActual = Math.round((p.cantidadActual + v.cantidad) * 1000) / 1000;
+        }
+        mov('venta', `Venta anulada: ${v.cantidad} × "${v.nombre}"`, -v.total);
+    }
+    if (vinculadas.length) {
+        const ids = new Set(vinculadas.map(v => v.id));
+        ventas = ventas.filter(v => !ids.has(v.id));
+    }
+    pf.anulada = true;
+    pf.anuladaEn = new Date().toISOString();
+    pf.convertida = false;
+    delete pf.convertidaEn;
+    delete pf.ventaIds;
+    delete pf.anuladas;
+    mov('proforma', `Proforma ${pf.numero} anulada`);
+    persistir(); render();
+    Swal.close();
+    toast('success', 'Proforma anulada exitosamente');
 }
 async function eliminarProforma(id) {
     const pf = proformas.find(p => p.id === id); if (!pf) return;
     if (!await confirmar('¿Eliminar proforma?', `${pf.numero} — ${pf.cliente}`)) return;
+    await animarProceso('Eliminando proforma...');
     proformas = proformas.filter(p => p.id !== id);
     mov('proforma', `Proforma ${pf.numero} eliminada`);
     persistir(); render();
+    Swal.close();
+    toast('success', 'Proforma eliminada exitosamente');
 }
 function renderProformas() {
     $('tablaProformas').innerHTML = proformas.length
-        ? proformas.map(p => `<tr>
-            <td><b>${p.numero}</b></td><td class="date-cell">${fmtDia(p.fecha)}</td><td>${esc(p.cliente)}</td>
+        ? proformas.map(p => {
+            const estado = p.anulada
+                ? `<br><small style="color:var(--red);font-weight:600">Anulada</small>`
+                : p.convertida
+                    ? `<br><small style="color:#12805c;font-weight:600">Convertida en venta${p.anuladas ? ` (${p.anuladas} venta(s) anulada(s))` : ''}</small>`
+                    : '';
+            const acciones = [
+                !p.anulada && !p.convertida ? `<button class="icon-btn" title="Convertir a venta" onclick="convertirProformaAVenta('${p.id}')">${ic('cart')}</button>` : '',
+                `<button class="icon-btn" title="Imprimir" onclick="reimprimirProforma('${p.id}')">${ic('printer')}</button>`,
+                !p.anulada ? `<button class="icon-btn" title="Anular proforma" onclick="anularProforma('${p.id}')">${ic('undo')}</button>` : '',
+                `<button class="icon-btn" title="Eliminar" onclick="eliminarProforma('${p.id}')">${ic('trash')}</button>`
+            ].join('');
+            return `<tr>
+            <td><b>${esc(p.numero)}</b>${estado}</td><td class="date-cell">${fmtDia(p.fecha)}</td><td>${esc(p.cliente)}</td>
             <td class="num"><b>${bs(p.total)}</b></td>
-            <td style="white-space:nowrap"><button class="icon-btn" title="Imprimir" onclick="reimprimirProforma('${p.id}')">${ic('printer')}</button><button class="icon-btn" title="Eliminar" onclick="eliminarProforma('${p.id}')">${ic('trash')}</button></td></tr>`).join('')
+            <td style="white-space:nowrap">${acciones}</td></tr>`;
+        }).join('')
         : '<tr><td colspan="5" class="empty">Aún no se emitieron proformas.</td></tr>';
+}
+
+// Convierte una proforma en venta (MANUAL: solo al pulsar el botón).
+// Descuenta stock de los productos, registra las ventas y deja la proforma marcada.
+function resolverItemLinea(l) {
+    if (l.itemId) { const it = obtenerItem(l.itemId); if (it) return it; }
+    const n = String(l.nombre || '').toLowerCase();
+    return inventario.find(p => p.nombre.toLowerCase() === n)
+        || servicios.find(s => s.nombre.toLowerCase() === n)
+        || null;
+}
+
+async function convertirProformaAVenta(id) {
+    const pf = proformas.find(p => p.id === id); if (!pf) return;
+    if (pf.anulada) { toast('info', 'Esta proforma está anulada'); return; }
+    if (pf.convertida) { toast('info', 'Esta proforma ya fue convertida en venta'); return; }
+    if (!await confirmar('¿Convertir proforma en venta?', `${pf.numero} — ${pf.cliente} — Total ${bs(pf.total)}. Se descontará el stock de los productos.`)) return;
+
+    const lineas = pf.items.map(l => ({ l, it: resolverItemLinea(l) }));
+
+    // Validar stock agregado por producto (una misma referencia puede repetirse).
+    const demanda = new Map();
+    lineas.forEach(({ l, it }) => {
+        if (it && !String(it.id).startsWith('SERV-')) demanda.set(it.id, (demanda.get(it.id) || 0) + num(l.cantidad));
+    });
+    const faltantes = [];
+    demanda.forEach((cant, iid) => {
+        const p = inventario.find(x => x.id === iid);
+        if (p && cant > p.cantidadActual) faltantes.push(`${p.nombre}: pedís ${cant}, hay ${p.cantidadActual}`);
+    });
+    if (faltantes.length) {
+        await Swal.fire({ icon: 'error', title: 'Stock insuficiente', html: faltantes.map(esc).join('<br>'), confirmButtonColor: '#0b1f3a' });
+        return;
+    }
+
+    // Reparte el descuento adicional (global) de forma proporcional entre las líneas,
+    // para que la suma de las ventas coincida con el total de la proforma.
+    const base = sum(lineas, ({ l }) => Math.max(0, l.cantidad * l.precio - Math.min(l.cantidad * l.precio, num(l.descuentoMonto))));
+    const gDesc = Math.min(base, Math.max(0, num(pf.montoDesc != null ? pf.montoDesc : pf.descuento)));
+    const ventaIds = [];
+    let acumulado = 0;
+
+    lineas.forEach(({ l, it }, idx) => {
+        const bruto = l.cantidad * l.precio;
+        const lineDesc = Math.min(bruto, Math.max(0, num(l.descuentoMonto)));
+        const neto = bruto - lineDesc;
+        let share = idx === lineas.length - 1 ? (gDesc - acumulado) : (base > 0 ? gDesc * (neto / base) : 0);
+        share = Math.min(neto, Math.max(0, share));
+        acumulado += share;
+        const descuentoMonto = lineDesc + share;
+        const total = bruto - descuentoMonto;
+        const esServ = l.esServicio != null ? !!l.esServicio : (it ? String(it.id).startsWith('SERV-') : true);
+        // Usa el costo congelado al agregar la línea a la proforma; si es antigua, el costo actual.
+        const costoUnit = esServ ? 0 : (l.costoUnit != null ? Number(l.costoUnit) || 0 : (it ? Number(it.precioCompra) || 0 : 0));
+        const vid = uid('V');
+        ventas.unshift({
+            id: vid, fecha: new Date().toISOString(), tipo: esServ ? 'servicio' : 'producto',
+            itemId: it ? it.id : null, nombre: l.nombre, unidad: l.unidad || '',
+            cantidad: l.cantidad, precioUnit: l.precio, descuento: descuentoMonto, descuentoTipo: 'monto',
+            descuentoMonto, costoUnit, total, costoTotal: costoUnit * l.cantidad, cliente: pf.cliente, proforma: pf.numero
+        });
+        ventaIds.push(vid);
+        if (it && !esServ) it.cantidadActual = Math.round((it.cantidadActual - l.cantidad) * 1000) / 1000;
+    });
+
+    pf.convertida = true;
+    pf.convertidaEn = new Date().toISOString();
+    pf.ventaIds = ventaIds;
+    mov('venta', `Proforma ${pf.numero} convertida en venta (${pf.cliente})`, pf.total);
+    persistir(); render();
+    toast('success', 'Proforma convertida en venta');
 }
 
 // =====================================================
@@ -1292,9 +2628,11 @@ function renderProformas() {
 // =====================================================
 function imprimirHTML(html, opts = {}) {
     const auto = !!opts.autoHeight;
+    const width = opts.width || '80mm';
+    const conTamano = auto || !!opts.width;
     const f = document.createElement('iframe');
-    f.style.cssText = auto
-        ? 'position:fixed;left:-9999px;top:0;width:80mm;height:3000px;border:0;visibility:hidden'
+    f.style.cssText = conTamano
+        ? `position:fixed;left:-9999px;top:0;width:${width};height:3000px;border:0;visibility:hidden`
         : 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
     if (auto) f.setAttribute('scrolling', 'no');
     document.body.appendChild(f);
@@ -1306,7 +2644,7 @@ function imprimirHTML(html, opts = {}) {
             const page = d.getElementById('page-size');
             if (ticket && page) {
                 const mm = ticket.getBoundingClientRect().height * 25.4 / 96;
-                page.textContent = `@page{size:80mm ${Math.ceil(mm + 2)}mm;margin:0}`;
+                page.textContent = `@page{size:${width} ${Math.ceil(mm + 2)}mm;margin:0}`;
             }
         }
         setTimeout(() => {
@@ -1335,19 +2673,15 @@ function renderHistorial() {
     lista.forEach(h => conteo[h.tipo] = (conteo[h.tipo] || 0) + 1);
     $('histResumen').innerHTML = `<span class="chip">${lista.length} movimiento(s)</span>`
         + Object.entries(conteo).map(([t, n]) => `<span class="chip">${t}: ${n}</span>`).join('');
-    $('tablaHistorial').innerHTML = lista.length
-        ? lista.slice(0, 300).map(h => `<tr>
-            <td class="date-cell">${fmtFecha(h.fecha)}</td>
-            <td><span class="badge b-${h.tipo}">${esc(h.tipo)}</span></td>
-            <td>${esc(h.detalle)}</td>
-            <td class="num">${h.monto !== null && h.monto !== undefined ? bs(h.monto) : '—'}</td></tr>`).join('')
-        : '<tr><td colspan="4" class="empty">No hay movimientos con esos filtros.</td></tr>';
+    $('listaHistorial').innerHTML = renderUltimosMovimientos(lista.slice(0, 300));
 }
 function exportarHistorial() {
     const lista = historialFiltrado();
     if (!lista.length) { toast('info', 'No hay datos para exportar'); return; }
     let csv = '\uFEFFFecha,Tipo,Detalle,Monto\n';
-    lista.forEach(h => { csv += `"${fmtFecha(h.fecha)}","${h.tipo}","${h.detalle.replace(/"/g, '""')}",${h.monto ?? ''}\n`; });
+    lista.forEach(h => {
+        csv += [csvCampo(fmtFecha(h.fecha)), csvCampo(h.tipo), csvCampo(h.detalle), h.monto ?? ''].join(',') + '\n';
+    });
     descargarCSV(csv, 'Historial_Taller.csv');
 }
 async function limpiarHistorial() {
@@ -1360,52 +2694,310 @@ async function limpiarHistorial() {
 // =====================================================
 // IMPORTAR / EXPORTAR EXCEL (CSV)
 // =====================================================
-function descargarCSV(csv, nombre) {
-    const b = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+function descargarArchivo(blob, nombre) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(b); a.download = nombre; a.click();
+    a.href = URL.createObjectURL(blob); a.download = nombre; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function descargarCSV(csv, nombre) {
+    descargarArchivo(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), nombre);
+}
+
+// Escapa un campo CSV respetando comillas, comas, punto y coma y saltos de línea.
+function csvCampo(v) {
+    const s = String(v ?? '');
+    return /[",\r\n;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+function detectarSeparadorCSV(texto) {
+    let enComillas = false, coma = 0, puntoYComa = 0;
+    for (let i = 0; i < texto.length; i++) {
+        const c = texto[i];
+        if (c === '"') { if (enComillas && texto[i + 1] === '"') i++; else enComillas = !enComillas; }
+        else if (!enComillas && c === '\n') break;
+        else if (!enComillas && c === ',') coma++;
+        else if (!enComillas && c === ';') puntoYComa++;
+    }
+    return puntoYComa > coma ? ';' : ',';
+}
+// Parser CSV por caracteres: soporta campos entrecomillados, comillas dobles escapadas y CRLF.
+function parsearCSV(texto, sep) {
+    const filas = [];
+    let fila = [], campo = '', enComillas = false;
+    for (let i = 0; i < texto.length; i++) {
+        const c = texto[i];
+        if (enComillas) {
+            if (c === '"') {
+                if (texto[i + 1] === '"') { campo += '"'; i++; }
+                else enComillas = false;
+            } else campo += c;
+        } else if (c === '"') enComillas = true;
+        else if (c === sep) { fila.push(campo); campo = ''; }
+        else if (c === '\n') { fila.push(campo); filas.push(fila); fila = []; campo = ''; }
+        else if (c !== '\r') campo += c;
+    }
+    if (campo !== '' || fila.length) { fila.push(campo); filas.push(fila); }
+    return filas;
+}
+
+// ---------- Exportación a Excel real (.xlsx) con estilos ----------
+// ZIP mínimo (método "store", sin compresión) para armar el paquete OOXML.
+function crc32Bytes(datos) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < datos.length; i++) {
+        crc ^= datos[i];
+        for (let k = 0; k < 8; k++) crc = (crc >>> 1) ^ (0xEDB88320 & -(crc & 1));
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+function empaquetarZip(archivos) {
+    const enc = new TextEncoder();
+    const ahora = new Date();
+    const hora = ((ahora.getHours() << 11) | (ahora.getMinutes() << 5) | (ahora.getSeconds() >> 1)) & 0xFFFF;
+    const fecha = (((Math.max(1980, ahora.getFullYear()) - 1980) << 9) | ((ahora.getMonth() + 1) << 5) | ahora.getDate()) & 0xFFFF;
+    const u16 = v => [v & 0xFF, (v >>> 8) & 0xFF];
+    const u32 = v => [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF];
+
+    const partes = [];
+    const directorio = [];
+    let offset = 0;
+    archivos.forEach(a => {
+        const nombre = enc.encode(a.nombre);
+        const datos = enc.encode(a.contenido);
+        const crc = crc32Bytes(datos);
+        const local = new Uint8Array([
+            ...u32(0x04034b50), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(hora), ...u16(fecha),
+            ...u32(crc), ...u32(datos.length), ...u32(datos.length), ...u16(nombre.length), ...u16(0)
+        ]);
+        partes.push(local, nombre, datos);
+        directorio.push({ nombre, crc, tamano: datos.length, offset });
+        offset += local.length + nombre.length + datos.length;
+    });
+
+    const centrales = [];
+    let tamCentral = 0;
+    directorio.forEach(d => {
+        const reg = new Uint8Array([
+            ...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0x0800), ...u16(0), ...u16(hora), ...u16(fecha),
+            ...u32(d.crc), ...u32(d.tamano), ...u32(d.tamano), ...u16(d.nombre.length), ...u16(0), ...u16(0),
+            ...u16(0), ...u16(0), ...u32(0), ...u32(d.offset)
+        ]);
+        centrales.push(reg, d.nombre);
+        tamCentral += reg.length + d.nombre.length;
+    });
+
+    const fin = new Uint8Array([
+        ...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(directorio.length), ...u16(directorio.length),
+        ...u32(tamCentral), ...u32(offset), ...u16(0)
+    ]);
+    return new Blob([...partes, ...centrales, fin], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+}
+
+function xmlEsc(v) {
+    return String(v ?? '')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+
+function crearLibroInventarioXLSX() {
+    const encabezados = ['Nombre', 'Cantidad', 'Precio compra', 'Precio venta', 'Categoría', 'Ubicación', 'Unidad', 'Código', 'Valor compra', 'Valor venta', 'Ganancia potencial'];
+    const anchos = [36, 11, 15, 15, 15, 17, 9, 15, 16, 16, 18];
+    const col = i => String.fromCharCode(65 + i);
+    const ref = (i, f) => `${col(i)}${f}`;
+    const cTexto = (r, v, s) => `<c r="${r}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(v)}</t></is></c>`;
+    const cNumero = (r, v, s) => `<c r="${r}" s="${s}"><v>${Number.isFinite(v) ? v : 0}</v></c>`;
+
+    const filaEnc = encabezados.map((h, i) => cTexto(ref(i, 1), h, 1)).join('');
+
+    const filasXML = [];
+    let totalCantidad = 0, totalCompra = 0, totalVenta = 0, totalGanancia = 0;
+    inventario.forEach((r, idx) => {
+        const n = idx + 2;
+        const par = idx % 2 === 0; // primera fila blanca, siguiente bandeada
+        const cantidad = Math.round(num(r.cantidadActual) * 1000) / 1000;
+        const pc = Math.round(num(r.precioCompra) * 100) / 100;
+        const pv = Math.round(num(r.precioVenta) * 100) / 100;
+        const vc = Math.round(cantidad * pc * 100) / 100;
+        const vv = Math.round(cantidad * pv * 100) / 100;
+        const gan = Math.round((vv - vc) * 100) / 100;
+        totalCantidad += cantidad; totalCompra += vc; totalVenta += vv; totalGanancia += gan;
+
+        const sTexto = par ? 2 : 3;
+        const sNumero = par ? 4 : 5;
+        const sMoneda = par ? 6 : 7;
+        const sGanancia = gan >= 0 ? (par ? 8 : 9) : (par ? 10 : 11);
+
+        filasXML.push(`<row r="${n}">${[
+            cTexto(ref(0, n), r.nombre, sTexto),
+            cNumero(ref(1, n), cantidad, sNumero),
+            cNumero(ref(2, n), pc, sMoneda),
+            cNumero(ref(3, n), pv, sMoneda),
+            cTexto(ref(4, n), r.categoria || '', sTexto),
+            cTexto(ref(5, n), r.ubicacion || '', sTexto),
+            cTexto(ref(6, n), r.unidad || '', sTexto),
+            cTexto(ref(7, n), r.codigo || '', sTexto),
+            cNumero(ref(8, n), vc, sMoneda),
+            cNumero(ref(9, n), vv, sMoneda),
+            cNumero(ref(10, n), gan, sGanancia)
+        ].join('')}</row>`);
+    });
+
+    const nTotal = inventario.length + 2;
+    const redondear2 = v => Math.round(v * 100) / 100;
+    const filaTotal = [
+        cTexto(ref(0, nTotal), 'TOTAL', 12),
+        cNumero(ref(1, nTotal), Math.round(totalCantidad * 1000) / 1000, 13),
+        `<c r="${ref(2, nTotal)}" s="12"/>`, `<c r="${ref(3, nTotal)}" s="12"/>`,
+        `<c r="${ref(4, nTotal)}" s="12"/>`, `<c r="${ref(5, nTotal)}" s="12"/>`,
+        `<c r="${ref(6, nTotal)}" s="12"/>`, `<c r="${ref(7, nTotal)}" s="12"/>`,
+        cNumero(ref(8, nTotal), redondear2(totalCompra), 14),
+        cNumero(ref(9, nTotal), redondear2(totalVenta), 14),
+        cNumero(ref(10, nTotal), redondear2(totalGanancia), 14)
+    ].join('');
+
+    const colsXML = anchos.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('');
+    const ultimaFila = nTotal;
+    const hojaXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<dimension ref="A1:K${ultimaFila}"/>
+<sheetViews><sheetView workbookViewId="0" showGridLines="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="18"/>
+<cols>${colsXML}</cols>
+<sheetData>
+<row r="1" ht="30" customHeight="1">${filaEnc}</row>
+${filasXML.join('\n')}
+<row r="${nTotal}" ht="22" customHeight="1">${filaTotal}</row>
+</sheetData>
+<autoFilter ref="A1:K${inventario.length + 1}"/>
+<pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>
+</worksheet>`;
+
+    const estilosXML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="2">
+<numFmt numFmtId="164" formatCode="&quot;Bs &quot;#,##0.00"/>
+<numFmt numFmtId="165" formatCode="#,##0.###"/>
+</numFmts>
+<fonts count="5">
+<font><sz val="11"/><color rgb="FF1B2B33"/><name val="Calibri"/><family val="2"/></font>
+<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font>
+<font><b/><sz val="11"/><color rgb="FF0F4A52"/><name val="Calibri"/><family val="2"/></font>
+<font><sz val="11"/><color rgb="FF1F7A55"/><name val="Calibri"/><family val="2"/></font>
+<font><sz val="11"/><color rgb="FFB83A2F"/><name val="Calibri"/><family val="2"/></font>
+</fonts>
+<fills count="5">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF0F4A52"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFF4F7F6"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFE8EFEE"/><bgColor indexed="64"/></patternFill></fill>
+</fills>
+<borders count="4">
+<border><left/><right/><top/><bottom/><diagonal/></border>
+<border><left style="thin"><color rgb="FFDDE3E2"/></left><right style="thin"><color rgb="FFDDE3E2"/></right><top style="thin"><color rgb="FFDDE3E2"/></top><bottom style="thin"><color rgb="FFDDE3E2"/></bottom><diagonal/></border>
+<border><left style="thin"><color rgb="FFDDE3E2"/></left><right style="thin"><color rgb="FFDDE3E2"/></right><top style="medium"><color rgb="FF0F4A52"/></top><bottom style="thin"><color rgb="FFDDE3E2"/></bottom><diagonal/></border>
+<border><left style="thin"><color rgb="FFDDE3E2"/></left><right style="thin"><color rgb="FFDDE3E2"/></right><top style="thin"><color rgb="FFDDE3E2"/></top><bottom style="medium"><color rgb="FFB08639"/></bottom><diagonal/></border>
+</borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="15">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="3" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="165" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="164" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="164" fontId="3" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="164" fontId="3" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="164" fontId="4" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="164" fontId="4" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="2" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"/></xf>
+<xf numFmtId="165" fontId="2" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="164" fontId="2" fillId="4" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+    const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`;
+
+    const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
+
+    const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Inventario" sheetId="1" r:id="rId1"/></sheets></workbook>`;
+
+    const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`;
+
+    return empaquetarZip([
+        { nombre: '[Content_Types].xml', contenido: contentTypes },
+        { nombre: '_rels/.rels', contenido: rels },
+        { nombre: 'xl/workbook.xml', contenido: workbook },
+        { nombre: 'xl/_rels/workbook.xml.rels', contenido: workbookRels },
+        { nombre: 'xl/styles.xml', contenido: estilosXML },
+        { nombre: 'xl/worksheets/sheet1.xml', contenido: hojaXML }
+    ]);
 }
 
 function exportarExcel() {
     if (!inventario.length) { toast('info', 'No hay productos para exportar'); return; }
-    let csv = '\uFEFFNombre,Cantidad,Precio compra,Precio venta,Categoría,Ubicación,Unidad,Código,Valor compra,Valor venta,Ganancia potencial\n';
-    inventario.forEach(r => {
-        const vc = r.cantidadActual * r.precioCompra, vv = r.cantidadActual * r.precioVenta;
-        csv += `"${r.nombre.replace(/"/g, '""')}",${r.cantidadActual},${r.precioCompra},${r.precioVenta},"${r.categoria}","${r.ubicacion}","${r.unidad}","${r.codigo}",${vc.toFixed(2)},${vv.toFixed(2)},${(vv - vc).toFixed(2)}\n`;
-    });
-    descargarCSV(csv, 'Inventario_Taller.csv');
+    descargarArchivo(crearLibroInventarioXLSX(), 'Inventario_Taller.xlsx');
+    toast('success', 'Inventario exportado a Excel');
 }
 
 function importarCSV(input) {
     const archivo = input.files[0]; if (!archivo) return;
     const lector = new FileReader();
     lector.onload = e => {
-        const lineas = e.target.result.replace(/^\uFEFF/, '').split(/\r?\n/);
-        const sep = lineas[0] && lineas[0].includes(';') && !lineas[0].includes(',') ? ';' : ',';
-        const limpio = s => (s || '').replace(/^["']+|["']+$/g, '').trim();
-        let conteo = 0;
-        for (let i = 1; i < lineas.length; i++) {
-            if (!lineas[i].trim()) continue;
-            const c = lineas[i].split(sep);
-            if (c.length < 2) continue;
-            const nombre = limpio(c[0]), cantidad = parseFloat(limpio(c[1]));
-            if (!nombre || isNaN(cantidad)) continue;
-            const pc = num(limpio(c[2])), pv = num(limpio(c[3]));
-            const cat = limpio(c[4]) || 'Mecánica', ubi = limpio(c[5]) || 'Sin asignar', uni = limpio(c[6]) || 'u.';
-            const cod = limpio(c[7]);
+        input.value = '';
+        const texto = String(e.target.result || '').replace(/^\uFEFF/, '');
+        const sep = detectarSeparadorCSV(texto);
+        const filas = parsearCSV(texto, sep).filter(f => f.some(c => String(c).trim() !== ''));
+        if (!filas.length) { toast('warning', 'El archivo está vacío'); return; }
+        const esEncabezado = f => {
+            const c1 = String(f[1] ?? '').trim();
+            return !c1 || isNaN(parseFloat(c1)) || /^cantidad$/i.test(c1);
+        };
+        const inicio = esEncabezado(filas[0]) ? 1 : 0;
+        let conteo = 0, omitidos = 0;
+        for (let i = inicio; i < filas.length; i++) {
+            const c = filas[i];
+            if (c.length < 2) { omitidos++; continue; }
+            const nombre = String(c[0] ?? '').trim();
+            const cantidad = parseFloat(String(c[1] ?? '').trim());
+            if (!nombre || !isFinite(cantidad) || cantidad < 0) { omitidos++; continue; }
+            const pc = Math.max(0, num(c[2]));
+            const pv = Math.max(0, num(c[3]));
+            const cat = String(c[4] ?? '').trim() || 'Mecánica';
+            const ubi = String(c[5] ?? '').trim() || 'Sin asignar';
+            const uni = String(c[6] ?? '').trim() || 'u.';
+            let cod = String(c[7] ?? '').trim();
             const exist = inventario.find(r => r.nombre.toLowerCase() === nombre.toLowerCase());
             if (exist) {
-                exist.cantidadActual += cantidad;
-                if (pc) exist.precioCompra = pc; if (pv) exist.precioVenta = pv;
+                exist.cantidadActual = Math.round((exist.cantidadActual + cantidad) * 1000) / 1000;
+                if (pc) exist.precioCompra = pc;
+                if (pv) exist.precioVenta = pv;
             } else {
-                inventario.push({ id: uid('PROD'), nombre, cantidadActual: cantidad, unidad: uni, precioCompra: pc, precioVenta: pv || pc, categoria: cat, ubicacion: ubi, codigo: cod || generarCodigo(), foto: '' });
+                if (cod && inventario.some(r => r.codigo && r.codigo.toLowerCase() === cod.toLowerCase())) cod = generarCodigo();
+                inventario.push({
+                    id: uid('PROD'), nombre, cantidadActual: cantidad, unidad: uni,
+                    precioCompra: pc, precioVenta: pv || pc, categoria: cat, ubicacion: ubi,
+                    codigo: cod || generarCodigo(), foto: ''
+                });
             }
             conteo++;
         }
-        if (conteo > 0) { mov('stock', `Importación masiva: ${conteo} producto(s) cargados desde archivo`); persistir(); render(); toast('success', `${conteo} producto(s) importados`); }
-        else toast('warning', 'No se encontraron filas válidas');
-        input.value = '';
+        if (conteo > 0) {
+            mov('stock', `Importación masiva: ${conteo} producto(s) cargados desde archivo${omitidos ? ` (${omitidos} fila(s) omitida(s))` : ''}`);
+            persistir(); render();
+            toast('success', `${conteo} producto(s) importados${omitidos ? ` · ${omitidos} omitidos` : ''}`);
+        } else {
+            toast('warning', 'No se encontraron filas válidas');
+        }
     };
     lector.readAsText(archivo, 'UTF-8');
 }

@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Taller de Motos Favio</title>
+    <link rel="icon" href="../favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32x32.png">
+    <link rel="stylesheet" href="login.css?v=2">
+</head>
+<body>
+
+<!-- ============ ICONOS SVG (estilo Material) ============ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+        <symbol id="i-person" viewBox="0 0 24 24"><path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/></symbol>
+        <symbol id="i-lock" viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></symbol>
+        <symbol id="i-eye" viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></symbol>
+        <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.47 3.45c-.01 0-.02 0-.03 0-1.1 0-2-.9-2-2 0-.01 0-.02 0-.03l2.03 2.03z"/></symbol>
+        <symbol id="i-login" viewBox="0 0 24 24"><path d="M11 7 9.59 8.41 12.17 11H3v2h9.17l-2.58 2.59L11 17l5-5-5-5z"/><path d="M19 3h-6v2h6v14h-6v2h6a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2z"/></symbol>
+        <symbol id="i-user-plus" viewBox="0 0 24 24"><path d="M15 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z"/><path d="M6 10V7H4v3H1v2h3v3h2v-3h3v-2H6z"/></symbol>
+        <symbol id="i-verified" viewBox="0 0 24 24"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-1.06 16L7 13.06l1.41-1.41 2.53 2.53 5.65-5.66 1.41 1.41L10.94 17z"/></symbol>
+        <symbol id="i-info" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1 15-5-5 1.41-1.41L11 14.17l5.59-5.59L18 10l-7 7z"/></symbol>
+        <symbol id="i-logout" viewBox="0 0 24 24"><path d="M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.59L17 17l5-5-5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h8v-2H4V5z"/></symbol>
+    </defs>
+</svg>
+
+<main class="login-page">
+    <div class="login-shell">
+        <div class="form-inner">
+
+            <!-- ============ ACCESO INICIAL ============ -->
+            <section class="auth-view" id="vistaRegistro" hidden>
+                <header class="auth-header">
+                    <div class="logo-box">
+                        <img src="../assets/logo-favio.png" alt="Taller de Motos Favio" width="1251" height="429">
+                    </div>
+                    <div class="auth-header-text">
+                        <h1 class="auth-title">Crear administrador</h1>
+                        <p class="auth-subtitle">Primer acceso: definí el nombre, correo y contraseña del administrador del taller.</p>
+                    </div>
+                </header>
+
+                <form id="formRegistro" class="auth-form" novalidate>
+                    <div class="field">
+                        <label class="field-label" for="regNombre">Nombre</label>
+                        <div class="input-wrap">
+                            <svg class="msym input-icon" aria-hidden="true"><use href="#i-person"/></svg>
+                            <input id="regNombre" name="nombre" type="text" autocomplete="name"
+                                   placeholder="Ej: Favio Mamani" maxlength="80" required>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label class="field-label" for="regUsuario">Correo electrónico</label>
+                        <div class="input-wrap">
+                            <svg class="msym input-icon" aria-hidden="true"><use href="#i-person"/></svg>
+                            <input id="regUsuario" name="email" type="email" autocomplete="email"
+                                   placeholder="admin@taller.com" spellcheck="false" autocapitalize="none" required>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label class="field-label" for="regClave">Contraseña</label>
+                        <div class="input-wrap">
+                            <svg class="msym input-icon" aria-hidden="true"><use href="#i-lock"/></svg>
+                            <input id="regClave" name="clave" type="password" autocomplete="new-password"
+                                   placeholder="Mínimo 8 caracteres" minlength="8" required>
+                            <button type="button" class="toggle-pass" data-target="regClave" aria-label="Mostrar contraseña" title="Mostrar contraseña">
+                                <svg class="msym" aria-hidden="true"><use href="#i-eye"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <label class="field-label" for="regClave2">Repetir contraseña</label>
+                        <div class="input-wrap">
+                            <svg class="msym input-icon" aria-hidden="true"><use href="#i-lock"/></svg>
+                            <input id="regClave2" name="clave2" type="password" autocomplete="new-password"
+                                   placeholder="Repetí la contraseña" minlength="8" required>
+                            <button type="button" class="toggle-pass" data-target="regClave2" aria-label="Mostrar contraseña" title="Mostrar contraseña">
+                                <svg class="msym" aria-hidden="true"><use href="#i-eye"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="feedback feedback-error" id="regError" role="alert" hidden>
+                        <svg class="msym feedback-icon" aria-hidden="true"><use href="#i-info"/></svg>
+                        <span class="feedback-text"></span>
+                    </div>
+
+                    <button class="btn-primary" id="btnCrearAdmin" type="submit">
+                        <svg class="msym" aria-hidden="true"><use href="#i-user-plus"/></svg>
+                        <span>Crear administrador</span>
+                    </button>
+                </form>
+
+                <footer class="card-footer">
+                    <svg class="msym footer-icon" aria-hidden="true"><use href="#i-verified"/></svg>
+                    <span class="footer-text">Sistema de gestión</span>
+                </footer>
+            </section>
+
+            <!-- ============ INICIAR SESIÓN ============ -->
+            <section class="auth-view" id="vistaLogin" hidden>
+                <header class="auth-header">
+                    <div class="logo-box">
+                        <img src="../assets/logo-favio.png" alt="Taller de Motos Favio" width="1251" height="429">
+                    </div>
+                    <div class="auth-header-text">
+                        <h1 class="auth-title">Iniciar sesión</h1>
+                        <p class="auth-subtitle">Ingresá tus credenciales para acceder al sistema del taller.</p>
+                    </div>
+                </header>
+
+                <form id="formLogin" class="auth-form" novalidate>
+                    <div class="field">
+                        <label class="field-label" for="loginUsuario">Correo electrónico</label>
+                        <div class="input-wrap">
+                            <svg class="msym input-icon" aria-hidden="true"><use href="#i-person"/></svg>
+                            <input id="loginUsuario" name="email" type="email" autocomplete="email"
+                                   placeholder="admin@taller.com" spellcheck="false" autocapitalize="none" required>
+                        </div>
+                    </div>
+
+                    <div class="field">
+                        <div class="field-top">
+                            <label class="field-label" for="loginClave">Contraseña</label>
+                            <button type="button" class="link-primary" id="forgotLink">¿Olvidaste tu contraseña?</button>
+                        </div>
+                        <div class="input-wrap">
+                            <svg class="msym input-icon" aria-hidden="true"><use href="#i-lock"/></svg>
+                            <input id="loginClave" name="clave" type="password" autocomplete="current-password"
+                                   placeholder="Ingresá tu contraseña" required>
+                            <button type="button" class="toggle-pass" data-target="loginClave" aria-label="Mostrar contraseña" title="Mostrar contraseña">
+                                <svg class="msym" aria-hidden="true"><use href="#i-eye"/></svg>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="form-options">
+                        <label class="remember">
+                            <input type="checkbox" id="recordar">
+                            <span>Recordar credenciales</span>
+                        </label>
+                        <button type="button" class="link-primary" id="btnOlvidar" hidden>Olvidar</button>
+                    </div>
+
+                    <div class="feedback" id="loginAviso" role="status" hidden>
+                        <svg class="msym feedback-icon" aria-hidden="true"><use href="#i-info"/></svg>
+                        <span class="feedback-text"></span>
+                    </div>
+
+                    <div class="feedback feedback-error" id="loginError" role="alert" hidden>
+                        <svg class="msym feedback-icon" aria-hidden="true"><use href="#i-info"/></svg>
+                        <span class="feedback-text"></span>
+                    </div>
+
+                    <div class="feedback" id="loginOk" role="status" hidden>
+                        <svg class="msym feedback-icon" aria-hidden="true"><use href="#i-info"/></svg>
+                        <span class="feedback-text"></span>
+                    </div>
+
+                    <button class="btn-primary" id="btnIngresar" type="submit">
+                        <svg class="msym" aria-hidden="true"><use href="#i-login"/></svg>
+                        <span>Ingresar al sistema</span>
+                    </button>
+                </form>
+
+                <footer class="card-footer">
+                    <svg class="msym footer-icon" aria-hidden="true"><use href="#i-verified"/></svg>
+                    <span class="footer-text">Sistema de gestión</span>
+                </footer>
+            </section>
+
+            <!-- ============ SESIÓN INICIADA (respaldo si no hay redirección) ============ -->
+            <section class="auth-view" id="vistaSesion" hidden>
+                <header class="auth-header">
+                    <div class="logo-box">
+                        <img src="../assets/logo-favio.png" alt="Taller de Motos Favio" width="1251" height="429">
+                    </div>
+                    <div class="auth-header-text">
+                        <div class="success-badge" aria-hidden="true">
+                            <svg class="msym"><use href="#i-check"/></svg>
+                        </div>
+                        <h1 class="auth-title">Sesión iniciada</h1>
+                        <p class="auth-subtitle">Hola, <strong id="sesionUsuario">admin</strong>. La sesión está activa en esta pestaña.</p>
+                    </div>
+                </header>
+
+                <div class="session-card">
+                    <div class="session-row">
+                        <span>Usuario</span>
+                        <strong id="sesionUsuarioDetalle">admin</strong>
+                    </div>
+                    <div class="session-row">
+                        <span>Rol</span>
+                        <strong id="sesionRolDetalle">Administrador</strong>
+                    </div>
+                </div>
+
+                <button class="btn-secondary" id="btnCerrarSesion" type="button">
+                    <svg class="msym" aria-hidden="true"><use href="#i-logout"/></svg>
+                    <span>Cerrar sesión</span>
+                </button>
+
+                <footer class="card-footer">
+                    <svg class="msym footer-icon" aria-hidden="true"><use href="#i-verified"/></svg>
+                    <span class="footer-text">Sistema de gestión</span>
+                </footer>
+            </section>
+
+        </div>
+    </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="../vendor/neon-auth.bundle.js"></script>
+<script src="auth-config.js?v=1"></script>
+<script src="login.js?v=4"></script>
+</body>
+</html>
