@@ -959,6 +959,7 @@ function reponerProducto(id) {
 }
 
 async function eliminarRepuesto(id) {
+    if (soloAdmin()) return;
     const p = inventario.find(x => x.id === id); if (!p) return;
     if (!await confirmar('¿Eliminar producto?', `Se eliminará "${p.nombre}" del inventario.`)) return;
     inventario = inventario.filter(x => x.id !== id);
@@ -1355,10 +1356,12 @@ async function quitarVenta(id, titulo, texto, etiqueta) {
 }
 
 async function anularVenta(id) {
+    if (soloAdmin()) return;
     return quitarVenta(id, '¿Anular venta?', 'Se anulará la venta de "{nombre}" y se devolverá el stock.', 'Venta anulada');
 }
 
 async function eliminarVenta(id) {
+    if (soloAdmin()) return;
     return quitarVenta(id, '¿Eliminar venta?', 'Se eliminará la venta de "{nombre}" y se devolverá el stock.', 'Venta eliminada');
 }
 
@@ -1792,6 +1795,7 @@ function cambiarPctTrabajo(id, valor) {
     persistir(); render();
 }
 async function eliminarTrabajo(id) {
+    if (soloAdmin()) return;
     const t = trabajos.find(x => x.id === id); if (!t) return;
     if (!await confirmar('¿Eliminar trabajo?', `${t.empleado} — ${t.descripcion}`)) return;
     await animarProceso('Eliminando trabajo...');
@@ -1850,6 +1854,7 @@ async function renombrarTrabajador(id) {
 }
 
 async function eliminarTrabajador(id) {
+    if (soloAdmin()) return;
     const t = trabajadores.find(x => x.id === id); if (!t) return;
     const n = trabajos.filter(j => j.empleado === t.nombre).length;
     const ok = await confirmar('¿Eliminar empleado?', `Se eliminará "${t.nombre}"${n ? ` y su registro de ${n} trabajo(s)` : ''}.`);
@@ -2514,6 +2519,7 @@ function cargarDatosTaller() {
 }
 
 function guardarDatosTaller() {
+    if (soloAdmin()) return;
     cfg.nombre = $('cfgNombre').value.trim() || 'Taller de Motos';
     cfg.telefono = $('cfgTelefono').value.trim();
     cfg.direccion = $('cfgDireccion').value.trim();
@@ -2526,6 +2532,23 @@ function guardarDatosTaller() {
 }
 
 // ---------- Respaldo completo (JSON) ----------
+// ---------- Roles ----------
+var rolActual = 'admin';
+
+function soloAdmin() {
+    if (rolActual !== 'empleado') return false;
+    if (typeof Swal !== 'undefined') {
+        Swal.fire({ icon: 'warning', title: 'Solo administrador', text: 'Tu usuario no tiene permiso para esta acción.' });
+    }
+    return true;
+}
+
+function aplicarRol() {
+    const empleado = rolActual === 'empleado';
+    if (document.body && document.body.classList) document.body.classList.toggle('rol-empleado', empleado);
+    document.querySelectorAll('[data-solo-admin]').forEach(el => { el.hidden = empleado; });
+}
+
 // ---------- Usuarios (Neon Auth) ----------
 async function cargarUsuarios() {
     const cont = $('listaUsuarios');
@@ -2534,16 +2557,36 @@ async function cargarUsuarios() {
         const r = await fetch('api/usuarios', { cache: 'no-store', headers: await encabezadosAuth() });
         if (!r.ok) { cont.innerHTML = '<span class="hint">No se pudieron cargar los usuarios.</span>'; return; }
         const d = await r.json();
+        rolActual = d.rolActual === 'empleado' ? 'empleado' : 'admin';
+        aplicarRol();
         const lista = d.usuarios || [];
+        const editable = rolActual !== 'empleado';
         cont.innerHTML = lista.length
-            ? lista.map(u => `<div class="usuario-fila"><b>${esc(u.nombre || u.email)}</b><span>${esc(u.email)}</span><em>${esc(u.rol)}</em>${u.sesiones ? `<small>${u.sesiones} sesión(es)</small>` : ''}</div>`).join('')
+            ? lista.map(u => `<div class="usuario-fila"><b>${esc(u.nombre || u.email)}</b><span>${esc(u.email)}</span>${editable
+                ? `<select onchange="cambiarRolUsuario('${esc(u.id)}', this.value)" aria-label="Rol">${['admin', 'empleado'].map(x => `<option value="${x}"${u.rol === x ? ' selected' : ''}>${x}</option>`).join('')}</select>`
+                : `<em>${esc(u.rol)}</em>`}${u.sesiones ? `<small>${u.sesiones} sesión(es)</small>` : ''}</div>`).join('')
             : '<span class="hint">Todav\u00eda no hay usuarios.</span>';
     } catch {
         cont.innerHTML = '<span class="hint">Sin conexión.</span>';
     }
 }
 
+async function cambiarRolUsuario(id, rol) {
+    if (soloAdmin()) return;
+    try {
+        const r = await fetch('api/usuarios', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
+            body: JSON.stringify({ action: 'rol', id, rol })
+        });
+        if (!r.ok) { const j = await r.json().catch(() => ({})); Swal.fire({ icon: 'error', title: 'No se pudo cambiar el rol', text: j.error || '' }); return; }
+        toast('success', 'Rol actualizado');
+        cargarUsuarios();
+    } catch { toast('error', 'Sin conexión'); }
+}
+
 async function crearUsuarioApp() {
+    if (soloAdmin()) return;
     const nombre = $('uNombre').value.trim();
     const email = $('uEmail').value.trim();
     const clave = $('uClave').value;
@@ -2571,6 +2614,7 @@ async function crearUsuarioApp() {
 }
 
 function exportarRespaldo() {
+    if (soloAdmin()) return;
     const respaldo = {
         app: 'sistema-taller-motos',
         version: 2,
@@ -2588,6 +2632,7 @@ function exportarRespaldo() {
 }
 
 function importarRespaldo(input) {
+    if (soloAdmin()) return;
     const archivo = input.files[0]; if (!archivo) return;
     const lector = new FileReader();
     lector.onload = async e => {
@@ -2634,6 +2679,7 @@ function importarRespaldo(input) {
     lector.readAsText(archivo, 'UTF-8');
 }
 async function anularProforma(id) {
+    if (soloAdmin()) return;
     const pf = proformas.find(p => p.id === id); if (!pf) return;
     if (pf.anulada) { toast('info', 'Esta proforma ya fue anulada'); return; }
     const ventaIds = Array.isArray(pf.ventaIds) ? pf.ventaIds : [];
@@ -2666,6 +2712,7 @@ async function anularProforma(id) {
     toast('success', 'Proforma anulada exitosamente');
 }
 async function eliminarProforma(id) {
+    if (soloAdmin()) return;
     const pf = proformas.find(p => p.id === id); if (!pf) return;
     if (!await confirmar('¿Eliminar proforma?', `${pf.numero} — ${pf.cliente}`)) return;
     await animarProceso('Eliminando proforma...');
@@ -2830,6 +2877,7 @@ function exportarHistorial() {
     descargarCSV(csv, 'Historial_Taller.csv');
 }
 async function limpiarHistorial() {
+    if (soloAdmin()) return;
     if (!await confirmar('¿Limpiar historial?', 'Se eliminarán todos los movimientos registrados. Esta acción no se puede deshacer.')) return;
     historial = [];
     mov('sistema', 'Historial reiniciado');

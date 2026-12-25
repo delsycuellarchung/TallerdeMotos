@@ -174,6 +174,64 @@
                 </footer>
             </section>
 
+            <!-- ============ RECUPERAR CONTRASEÑA ============ -->
+            <section class="auth-view" id="vistaRecuperar" hidden>
+                <header class="auth-header">
+                    <div class="logo-box">
+                        <img src="../assets/logo-favio.png" alt="Taller de Motos Favio" width="1251" height="429">
+                    </div>
+                    <div class="auth-header-text">
+                        <h1 class="auth-title">Recuperar contraseña</h1>
+                        <p class="auth-subtitle">Te enviamos un código de 6 dígitos a tu correo para definir una contraseña nueva.</p>
+                    </div>
+                </header>
+
+                <form id="formRecuperar" class="auth-form" novalidate>
+                    <div class="field">
+                        <label class="field-label" for="recEmail">Correo electrónico</label>
+                        <div class="input-wrap">
+                            <input id="recEmail" name="email" type="email" autocomplete="email" placeholder="admin@taller.com" required>
+                        </div>
+                    </div>
+                    <button class="btn-primary" id="btnEnviarCodigo" type="submit">
+                        <svg class="msym" aria-hidden="true"><use href="#i-login"/></svg>
+                        <span>Enviar código</span>
+                    </button>
+                </form>
+
+                <form id="formNuevaClave" class="auth-form" novalidate hidden>
+                    <div class="field">
+                        <label class="field-label" for="recCodigo">Código recibido</label>
+                        <div class="input-wrap">
+                            <input id="recCodigo" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="123456">
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label class="field-label" for="recClave">Nueva contraseña</label>
+                        <div class="input-wrap">
+                            <input id="recClave" type="password" minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+                        </div>
+                    </div>
+                    <button class="btn-primary" id="btnCambiarClave" type="submit">
+                        <svg class="msym" aria-hidden="true"><use href="#i-check"/></svg>
+                        <span>Cambiar contraseña</span>
+                    </button>
+                </form>
+
+                <div class="feedback feedback-error" id="recError" role="alert" hidden>
+                    <svg class="msym feedback-icon" aria-hidden="true"><use href="#i-info"/></svg>
+                    <span class="feedback-text"></span>
+                </div>
+                <div class="feedback" id="recOk" role="status" hidden>
+                    <svg class="msym feedback-icon" aria-hidden="true"><use href="#i-info"/></svg>
+                    <span class="feedback-text"></span>
+                </div>
+
+                <div class="form-options">
+                    <button type="button" class="link-primary" id="btnVolverLogin">Volver al inicio de sesión</button>
+                </div>
+            </section>
+
             <!-- ============ SESIÓN INICIADA (respaldo si no hay redirección) ============ -->
             <section class="auth-view" id="vistaSesion" hidden>
                 <header class="auth-header">
@@ -219,6 +277,6 @@
 
 <script src="../vendor/neon-auth.bundle.js"></script>
 <script src="auth-config.js?v=1"></script>
-<script src="login.js?v=4"></script>
+<script src="login.js?v=5"></script>
 </body>
 </html>

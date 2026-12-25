@@ -7,6 +7,8 @@
 const { sql, enviar, leerCuerpo } = require('./_lib/auth-core');
 const { exigirSesion } = require('./_lib/auth-guard');
 
+const ROLES_VALIDOS = ['admin', 'empleado'];
+
 async function listar() {
     const q = sql();
     const filas = await q`
@@ -19,10 +21,25 @@ async function listar() {
         id: f.id,
         nombre: f.name || '',
         email: f.email,
-        rol: f.role || 'user',
+        rol: ROLES_VALIDOS.includes(f.role) ? f.role : 'admin',
         creado: f.creado,
         sesiones: Number(f.sesiones) || 0
     }));
+}
+
+async function rolDe(email) {
+    if (!email) return 'admin';
+    const filas = await sql()`SELECT role FROM neon_auth."user" WHERE lower(email) = lower(${email}) LIMIT 1`;
+    const r = filas[0] && filas[0].role;
+    return ROLES_VALIDOS.includes(r) ? r : 'admin';
+}
+
+async function cambiarRol(cuerpo) {
+    const id = String(cuerpo.id || '');
+    const rol = String(cuerpo.rol || '');
+    if (!id || !ROLES_VALIDOS.includes(rol)) return { status: 400, error: 'Rol inválido.' };
+    await sql()`UPDATE neon_auth."user" SET role = ${rol} WHERE id = ${id}`;
+    return { status: 200, ok: true };
 }
 
 async function crear(cuerpo) {
@@ -53,7 +70,7 @@ module.exports = async function handler(req, res) {
 
     if (req.method === 'GET') {
         try {
-            return enviar(res, 200, { usuarios: await listar() });
+            return enviar(res, 200, { usuarios: await listar(), rolActual: await rolDe(usuario.email) });
         } catch (e) {
             return enviar(res, 500, { error: 'No se pudo leer los usuarios.' });
         }
@@ -61,6 +78,11 @@ module.exports = async function handler(req, res) {
     if (req.method === 'POST') {
         try {
             const cuerpo = await leerCuerpo(req);
+            if (cuerpo && cuerpo.action === 'rol') {
+                const r = await cambiarRol(cuerpo);
+                if (r.error) return enviar(res, r.status || 400, { error: r.error });
+                return enviar(res, 200, { ok: true });
+            }
             const r = await crear(cuerpo);
             if (r.error) return enviar(res, r.status || 400, { error: r.error });
             return enviar(res, 201, r.usuario);

@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css?v=9">
+    <link rel="stylesheet" href="style.css?v=10">
     <script src="vendor/html5-qrcode.min.js" type="text/javascript" onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode'"></script>
     <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'"></script>
     <script src="vendor/sweetalert2.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/sweetalert2@11'"></script>
@@ -102,7 +102,7 @@
                 <button class="nav-btn" data-view="inventario" onclick="irA('inventario')"><svg class="ic"><use href="#i-box"/></svg>Inventario</button>
                 <button class="nav-btn" data-view="ventas" onclick="irA('ventas')"><svg class="ic"><use href="#i-barcode"/></svg>Ventas</button>
                 <button class="nav-btn" data-view="trabajos" onclick="irA('trabajos')"><svg class="ic"><use href="#i-hardhat"/></svg>Trabajos</button>
-                <button class="nav-btn" data-view="gastos" onclick="irA('gastos')"><svg class="ic"><use href="#i-wallet"/></svg>Gastos</button>
+                <button class="nav-btn" data-view="gastos" data-solo-admin onclick="irA('gastos')"><svg class="ic"><use href="#i-wallet"/></svg>Gastos</button>
                 <button class="nav-btn" data-view="proformas" onclick="irA('proformas')"><svg class="ic"><use href="#i-file"/></svg>Proformas</button>
                 <button class="nav-btn" data-view="historial" onclick="irA('historial')"><svg class="ic"><use href="#i-history"/></svg>Historial</button>
 
@@ -607,7 +607,7 @@
         <section class="view" id="view-proformas">
             <div class="grid-split">
                 <div class="col">
-                    <div class="card" id="cardDatosTaller">
+                    <div class="card" id="cardDatosTaller" data-solo-admin>
                         <div class="card-head">
                             <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-settings"/></svg></span>Datos del taller</h3>
                             <button class="btn btn-sm btn-outline" onclick="guardarDatosTaller()"><svg class="ic"><use href="#i-check"/></svg>Guardar</button>
@@ -639,7 +639,7 @@
                         </select>
                     </div>
 
-                    <div class="card" id="cardRespaldo">
+                    <div class="card" id="cardRespaldo" data-solo-admin>
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-download"/></svg></span>Respaldo de datos</h3></div>
                         <p class="hint">Descargá una copia completa de los datos (inventario, ventas, proformas, trabajos, gastos e historial) o restaura un archivo exportado.</p>
                         <div class="inline">
@@ -649,7 +649,7 @@
                         </div>
                     </div>
 
-                    <div class="card" id="cardUsuarios">
+                    <div class="card" id="cardUsuarios" data-solo-admin>
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-user"/></svg></span>Usuarios</h3></div>
                         <div id="listaUsuarios" class="lista-usuarios">Cargando usuarios...</div>
                         <div class="inline" style="margin-top:10px">
@@ -794,6 +794,6 @@
     </div>
 </div>
 
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>

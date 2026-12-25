@@ -37,7 +37,8 @@
     const vistas = {
         registro: $('vistaRegistro'),
         login: $('vistaLogin'),
-        sesion: $('vistaSesion')
+        sesion: $('vistaSesion'),
+        recuperar: $('vistaRecuperar')
     };
 
     function mostrarVista(nombre) {
@@ -286,10 +287,97 @@
         });
     }
 
+    // ---------- Recuperar contraseña (código al correo) ----------
     const enlaceOlvido = $('forgotLink');
     if (enlaceOlvido) {
         enlaceOlvido.addEventListener('click', () => {
-            mostrarError($('loginError'), 'Pedile al administrador del taller que restablezca tu contraseña.');
+            if ($('recEmail')) $('recEmail').value = $('loginUsuario').value.trim();
+            ocultarMensaje($('recError'));
+            ocultarMensaje($('recOk'));
+            if ($('formRecuperar')) $('formRecuperar').hidden = false;
+            if ($('formNuevaClave')) $('formNuevaClave').hidden = true;
+            mostrarVista('recuperar');
+            setTimeout(() => { if ($('recEmail')) $('recEmail').focus(); }, 50);
+        });
+    }
+
+    if ($('btnVolverLogin')) {
+        $('btnVolverLogin').addEventListener('click', () => {
+            mostrarVista('login');
+            setTimeout(() => { if ($('loginUsuario')) $('loginUsuario').focus(); }, 50);
+        });
+    }
+
+    if ($('formRecuperar')) {
+        $('formRecuperar').addEventListener('submit', async evento => {
+            evento.preventDefault();
+            ocultarMensaje($('recError'));
+            ocultarMensaje($('recOk'));
+            const email = String($('recEmail').value || '').trim();
+            if (!DOMINIO_EMAIL.test(email)) { mostrarError($('recError'), 'Ingresá un correo electrónico válido.'); return; }
+            const btn = $('btnEnviarCodigo');
+            const textoOriginal = btn.innerHTML;
+            btn.disabled = true;
+            btn.textContent = 'Enviando...';
+            try {
+                const base = await obtenerAuthUrl();
+                await fetch(base + '/forget-password/email-otp', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email })
+                });
+                $('formRecuperar').hidden = true;
+                $('formNuevaClave').hidden = false;
+                ponerTexto($('recOk'), 'Te enviamos un código de 6 dígitos a ' + email + '. Revisá tu correo (y la carpeta de spam).');
+                $('recOk').hidden = false;
+                setTimeout(() => { if ($('recCodigo')) $('recCodigo').focus(); }, 60);
+            } catch {
+                mostrarError($('recError'), 'No se pudo enviar el código. Revisá tu conexión e intentá de nuevo.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = textoOriginal;
+            }
+        });
+    }
+
+    if ($('formNuevaClave')) {
+        $('formNuevaClave').addEventListener('submit', async evento => {
+            evento.preventDefault();
+            ocultarMensaje($('recError'));
+            const email = String($('recEmail').value || '').trim();
+            const otp = String($('recCodigo').value || '').trim();
+            const clave = String($('recClave').value || '');
+            if (otp.length < 4) { mostrarError($('recError'), 'Ingresá el código que recibiste en el correo.'); return; }
+            if (clave.length < 8) { mostrarError($('recError'), 'La contraseña debe tener al menos 8 caracteres.'); return; }
+            const btn = $('btnCambiarClave');
+            const textoOriginal = btn.innerHTML;
+            btn.disabled = true;
+            btn.textContent = 'Cambiando...';
+            try {
+                const base = await obtenerAuthUrl();
+                const r = await fetch(base + '/email-otp/reset-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, otp, password: clave })
+                });
+                const d = await r.json().catch(() => ({}));
+                if (!r.ok) {
+                    const msg = String((d && d.message) || '');
+                    mostrarError($('recError'), /otp|invalid|expired/i.test(msg) || !msg ? 'Código incorrecto o vencido.' : msg);
+                    return;
+                }
+                $('formNuevaClave').reset();
+                mostrarVista('login');
+                ponerTexto($('loginOk'), 'Contraseña actualizada. Ya podés iniciar sesión.');
+                if ($('loginOk')) $('loginOk').hidden = false;
+                $('loginUsuario').value = email;
+                setTimeout(() => { if ($('loginClave')) $('loginClave').focus(); }, 60);
+            } catch {
+                mostrarError($('recError'), 'No se pudo cambiar la contraseña. Intentá de nuevo.');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = textoOriginal;
+            }
         });
     }
 
