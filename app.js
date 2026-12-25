@@ -184,7 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
     actualizarVistaCodigo();
     calcSplitTrabajo();
     // Datos compartidos: al iniciar se traen de la base (Neon).
-    cargarEstadoNeon();
+    cargarEstadoNeon().finally(ocultarCargando);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { cerrarMenu(); cerrarVistaPrevia(); } });
     document.addEventListener('click', e => {
         const nav = $('navPrincipal');
@@ -198,6 +198,7 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('focus', mostrarAlertaStockDiaria);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) mostrarAlertaStockDiaria(); });
     if (typeof setInterval === 'function') setInterval(mostrarAlertaStockDiaria, 60000);
+    if (typeof setInterval === 'function') setInterval(revisarCambiosRemotos, 45000);
     // Sincroniza cambios hechos desde otra pestaña del mismo navegador.
     window.addEventListener('storage', e => {
         if (e.key !== DB_KEY || !e.newValue) return;
@@ -318,7 +319,7 @@ function irA(vista) {
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (vista === 'ventas') setTimeout(() => $('inputBarra').focus(), 150);
-    else if (vista === 'proformas') setTimeout(() => $('pfScan').focus(), 150);
+    else if (vista === 'proformas') { setTimeout(() => $('pfScan').focus(), 150); cargarUsuarios(); }
 }
 
 function persistir() {
@@ -336,9 +337,19 @@ function persistir() {
 // =====================================================
 var estadoSincronizado = false;
 var temporizadorEnvio = null;
+var versionRemota = 0;
+var reintentosEnvio = 0;
 
 function estadoActual() {
-    return { inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, cfg };
+    return { version: versionRemota, inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, cfg };
+}
+
+// Indicador del encabezado: Guardado / Guardando… / Sin conexión.
+function pintarEstadoGuardado(estado) {
+    const el = $('estadoGuardado');
+    if (!el) return;
+    el.className = 'nav-save ' + estado;
+    el.textContent = estado === 'guardando' ? 'Guardando…' : estado === 'error' ? 'Sin conexión — reintentando' : 'Guardado';
 }
 
 function hayDatosLocales() {
@@ -361,18 +372,73 @@ async function encabezadosAuth() {
     }
 }
 
+// Sube una foto (data URL) a Neon Object Storage y devuelve su URL pública.
+// Si ya es una URL (o no hay foto) la devuelve tal cual.
+async function resolverFoto(valor) {
+    const v = String(valor || '');
+    if (!v) return '';
+    if (!/^data:image\//i.test(v)) return v;
+    if (typeof fetch !== 'function') return '';
+    try {
+        const r = await fetch('api/foto', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
+            body: JSON.stringify({ data: v })
+        });
+        if (!r.ok) return '';
+        const j = await r.json();
+        return j && j.url ? j.url : '';
+    } catch {
+        return '';
+    }
+}
+
+// Pasa las fotos viejas (guardadas como base64) a Object Storage.
+async function migrarFotosLocales() {
+    const pendientes = inventario.filter(p => /^data:image\//i.test(String(p.foto || '')));
+    if (!pendientes.length) return;
+    let cambio = false;
+    for (const p of pendientes) {
+        const url = await resolverFoto(p.foto);
+        if (url) { p.foto = url; cambio = true; }
+    }
+    if (cambio) persistir();
+}
+
 async function enviarEstadoNeon() {
     if (typeof fetch !== 'function') return false;
+    pintarEstadoGuardado('guardando');
     try {
         const r = await fetch('api/estado', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
             body: JSON.stringify(estadoActual())
         });
-        if (!r.ok) console.warn('No se pudo guardar en la base de datos:', r.status);
-        return r.ok;
+        if (r.status === 409) {
+            // Otro dispositivo guardó antes: se recargan los datos actuales.
+            clearTimeout(temporizadorEnvio);
+            temporizadorEnvio = null;
+            await cargarEstadoNeon(true);
+            pintarEstadoGuardado('ok');
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({ icon: 'info', title: 'Datos actualizados', text: 'Otro dispositivo guardó cambios. Se cargaron los datos más recientes.', timer: 2600, showConfirmButton: false });
+            }
+            return true;
+        }
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json().catch(() => ({}));
+        if (j && j.version !== undefined) versionRemota = Number(j.version) || versionRemota;
+        reintentosEnvio = 0;
+        pintarEstadoGuardado('ok');
+        return true;
     } catch {
-        return false; // sin conexión: queda la copia del navegador
+        // Sin conexión: queda la copia del navegador y se reintenta.
+        pintarEstadoGuardado('error');
+        reintentosEnvio = Math.min(reintentosEnvio + 1, 6);
+        const espera = Math.min(30000, 2000 * reintentosEnvio);
+        clearTimeout(temporizadorEnvio);
+        temporizadorEnvio = setTimeout(() => { enviarEstadoNeon(); }, espera);
+        return false;
     }
 }
 
@@ -385,12 +451,23 @@ function programarEnvioNeon() {
 
 // Trae el estado de la base al iniciar. Si la base está vacía y el navegador
 // tiene datos, los sube una vez (migración automática).
-async function cargarEstadoNeon() {
+async function cargarEstadoNeon(esConflicto) {
     if (typeof fetch !== 'function') return false;
     try {
         const r = await fetch('api/estado', { cache: 'no-store', headers: await encabezadosAuth() });
         if (!r.ok) return false;
         const d = await r.json();
+        if (esConflicto) {
+            inventario = normalizarInventario(d.inventario); servicios = comoArray(d.servicios);
+            ventas = comoArray(d.ventas); gastos = comoArray(d.gastos); trabajos = comoArray(d.trabajos);
+            trabajadores = normalizarTrabajadores(d.trabajadores); historial = comoArray(d.historial);
+            proformas = comoArray(d.proformas);
+            cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
+            versionRemota = Number(d.version) || 0;
+            save(DB_KEY, { version: 2, guardadoEn: new Date().toISOString(), ...estadoActual() });
+            cargarDatosTaller(); render(); calcSplitTrabajo();
+            return true;
+        }
         const algoEnBase = !!((d.inventario && d.inventario.length) || (d.servicios && d.servicios.length)
             || (d.ventas && d.ventas.length) || (d.gastos && d.gastos.length) || (d.trabajos && d.trabajos.length)
             || (d.trabajadores && d.trabajadores.length) || (d.historial && d.historial.length)
@@ -411,13 +488,34 @@ async function cargarEstadoNeon() {
         cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
         save(DB_KEY, { version: 2, guardadoEn: new Date().toISOString(), ...estadoActual() });
         estadoSincronizado = true;
+        versionRemota = Number(d.version) || 0;
         cargarDatosTaller();
         render();
         calcSplitTrabajo();
+        migrarFotosLocales();
         return true;
     } catch {
         return false;
     }
+}
+
+// Cada 45 s se consulta la versión de la base: si otro dispositivo guardó,
+// se traen los datos nuevos automáticamente.
+async function revisarCambiosRemotos() {
+    if (!estadoSincronizado || typeof fetch !== 'function') return;
+    if (temporizadorEnvio) return; // hay un guardado en curso
+    if (typeof document !== 'undefined' && document.hidden) return;
+    try {
+        const r = await fetch('api/estado', { cache: 'no-store', headers: await encabezadosAuth() });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (Number(d.version) > versionRemota) await cargarEstadoNeon(true);
+    } catch { /* sin conexión */ }
+}
+
+function ocultarCargando() {
+    const el = $('cargandoDatos');
+    if (el) el.classList.add('oculto');
 }
 
 function mov(tipo, detalle, monto = null) {
@@ -782,7 +880,7 @@ function limpiarFormProducto() {
 }
 function cancelarEdicion() { limpiarFormProducto(); }
 
-function agregarRepuesto() {
+async function agregarRepuesto() {
     const nombre = $('nombreRepuesto').value.trim();
     const cantidad = parseFloat($('cantidadActual').value);
     const unidad = $('unidadRepuesto').value;
@@ -802,9 +900,12 @@ function agregarRepuesto() {
         Swal.fire({ icon: 'error', title: 'Código duplicado', text: 'Ya existe otro producto con ese código de barras.' }); return;
     }
 
+    // La foto se sube a Object Storage y en el estado queda solo la URL.
+    const fotoFinal = await resolverFoto(fotoTemp);
+
     if (editandoId) {
         const p = inventario.find(x => x.id === editandoId);
-        Object.assign(p, { nombre, cantidadActual: cantidad, unidad, categoria, precioCompra, precioVenta, ubicacion, codigo, foto: fotoTemp });
+        Object.assign(p, { nombre, cantidadActual: cantidad, unidad, categoria, precioCompra, precioVenta, ubicacion, codigo, foto: fotoFinal });
         mov('stock', `Edición de producto "${nombre}" (stock: ${cantidad} ${unidad})`);
         toast('success', 'Producto actualizado');
     } else {
@@ -816,11 +917,11 @@ function agregarRepuesto() {
             if (precioVenta > 0) existente.precioVenta = precioVenta;
             if (ubicacion !== 'Sin asignar') existente.ubicacion = ubicacion;
             if (codigo) existente.codigo = codigo;
-            if (fotoTemp) existente.foto = fotoTemp;
+            if (fotoFinal) existente.foto = fotoFinal;
             mov('stock', `Abastecimiento: +${cantidad} ${unidad} a "${existente.nombre}"`, cantidad * existente.precioCompra);
             toast('success', `${existente.nombre}: ${existente.cantidadActual} ${unidad}`);
         } else {
-            const nuevo = { id: uid('PROD'), nombre, cantidadActual: cantidad, unidad, precioCompra, precioVenta, categoria, ubicacion, codigo: codigo || generarCodigo(), foto: fotoTemp };
+            const nuevo = { id: uid('PROD'), nombre, cantidadActual: cantidad, unidad, precioCompra, precioVenta, categoria, ubicacion, codigo: codigo || generarCodigo(), foto: fotoFinal };
             inventario.push(nuevo);
             mov('stock', `Nuevo producto "${nombre}" · ${cantidad} ${unidad} · ${categoria}`, cantidad * precioCompra);
             toast('success', 'Producto registrado exitosamente', 5000);
@@ -2425,6 +2526,50 @@ function guardarDatosTaller() {
 }
 
 // ---------- Respaldo completo (JSON) ----------
+// ---------- Usuarios (Neon Auth) ----------
+async function cargarUsuarios() {
+    const cont = $('listaUsuarios');
+    if (!cont) return;
+    try {
+        const r = await fetch('api/usuarios', { cache: 'no-store', headers: await encabezadosAuth() });
+        if (!r.ok) { cont.innerHTML = '<span class="hint">No se pudieron cargar los usuarios.</span>'; return; }
+        const d = await r.json();
+        const lista = d.usuarios || [];
+        cont.innerHTML = lista.length
+            ? lista.map(u => `<div class="usuario-fila"><b>${esc(u.nombre || u.email)}</b><span>${esc(u.email)}</span><em>${esc(u.rol)}</em>${u.sesiones ? `<small>${u.sesiones} sesión(es)</small>` : ''}</div>`).join('')
+            : '<span class="hint">Todav\u00eda no hay usuarios.</span>';
+    } catch {
+        cont.innerHTML = '<span class="hint">Sin conexión.</span>';
+    }
+}
+
+async function crearUsuarioApp() {
+    const nombre = $('uNombre').value.trim();
+    const email = $('uEmail').value.trim();
+    const clave = $('uClave').value;
+    if (!nombre || !email || clave.length < 8) {
+        Swal.fire({ icon: 'warning', title: 'Datos incompletos', text: 'Completá nombre, correo y una contraseña de al menos 8 caracteres.' });
+        return;
+    }
+    try {
+        const r = await fetch('api/usuarios', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
+            body: JSON.stringify({ nombre, email, clave })
+        });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) {
+            Swal.fire({ icon: 'error', title: 'No se pudo crear el usuario', text: j.error || '' });
+            return;
+        }
+        $('uNombre').value = ''; $('uEmail').value = ''; $('uClave').value = '';
+        toast('success', 'Usuario creado');
+        cargarUsuarios();
+    } catch {
+        Swal.fire({ icon: 'error', title: 'Sin conexión', text: 'No se pudo contactar con el servidor.' });
+    }
+}
+
 function exportarRespaldo() {
     const respaldo = {
         app: 'sistema-taller-motos',

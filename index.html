@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css?v=8">
+    <link rel="stylesheet" href="style.css?v=9">
     <script src="vendor/html5-qrcode.min.js" type="text/javascript" onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode'"></script>
     <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'"></script>
     <script src="vendor/sweetalert2.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/sweetalert2@11'"></script>
@@ -36,6 +36,7 @@
     </script>
 </head>
 <body>
+<div id="cargandoDatos" class="cargando-datos" aria-live="polite">Cargando datos…</div>
 
 <!-- ============ SPRITE DE ICONOS SVG ============ -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
@@ -104,6 +105,8 @@
                 <button class="nav-btn" data-view="gastos" onclick="irA('gastos')"><svg class="ic"><use href="#i-wallet"/></svg>Gastos</button>
                 <button class="nav-btn" data-view="proformas" onclick="irA('proformas')"><svg class="ic"><use href="#i-file"/></svg>Proformas</button>
                 <button class="nav-btn" data-view="historial" onclick="irA('historial')"><svg class="ic"><use href="#i-history"/></svg>Historial</button>
+
+                <span class="nav-save ok" id="estadoGuardado" aria-live="polite" title="Estado del guardado en la base">Guardado</span>
 
                 <div class="nav-user" aria-label="Usuario de la sesión">
                     <span class="nav-user-avatar" aria-hidden="true"><svg class="ic"><use href="#i-user"/></svg></span>
@@ -636,6 +639,27 @@
                         </select>
                     </div>
 
+                    <div class="card" id="cardRespaldo">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-download"/></svg></span>Respaldo de datos</h3></div>
+                        <p class="hint">Descargá una copia completa de los datos (inventario, ventas, proformas, trabajos, gastos e historial) o restaura un archivo exportado.</p>
+                        <div class="inline">
+                            <button class="btn btn-outline btn-fit" type="button" onclick="exportarRespaldo()"><svg class="ic"><use href="#i-download"/></svg>Exportar respaldo</button>
+                            <button class="btn btn-outline btn-fit" type="button" onclick="document.getElementById('archivoRespaldo').click()"><svg class="ic"><use href="#i-upload"/></svg>Restaurar respaldo</button>
+                            <input type="file" id="archivoRespaldo" accept="application/json,.json" style="display:none" onchange="importarRespaldo(this)">
+                        </div>
+                    </div>
+
+                    <div class="card" id="cardUsuarios">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-user"/></svg></span>Usuarios</h3></div>
+                        <div id="listaUsuarios" class="lista-usuarios">Cargando usuarios...</div>
+                        <div class="inline" style="margin-top:10px">
+                            <div class="grow"><label class="lbl">Nombre</label><input type="text" id="uNombre" placeholder="Ej: José Pérez"></div>
+                            <div class="grow"><label class="lbl">Correo</label><input type="email" id="uEmail" placeholder="correo@taller.com"></div>
+                            <div class="grow"><label class="lbl">Contraseña</label><input type="password" id="uClave" placeholder="Mínimo 8 caracteres"></div>
+                            <button class="btn btn-primary btn-fit" type="button" onclick="crearUsuarioApp()"><svg class="ic"><use href="#i-plus"/></svg>Agregar usuario</button>
+                        </div>
+                    </div>
+
                     <div class="card">
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-file"/></svg></span>Nueva proforma</h3></div>
                         <div class="inline">
@@ -770,6 +794,6 @@
     </div>
 </div>
 
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

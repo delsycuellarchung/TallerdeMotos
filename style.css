@@ -1192,3 +1192,26 @@ body {
 /* ================= MARGEN EN EL FORMULARIO DE PRODUCTO ================= */
 .margen-hint { margin-top: 10px; font-size: 12.5px; font-weight: 600; color: var(--petrol, #0e4a52); }
 .margen-hint.neg { color: #b3402f; }
+
+/* ================= INDICADOR DE GUARDADO ================= */
+.nav-save {
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; white-space: nowrap; border: 1px solid transparent;
+}
+.nav-save.ok { background: #e6f4ee; color: #146c43; border-color: #bfe3d1; }
+.nav-save.guardando { background: #fff6e0; color: #8a6100; border-color: #f0dca6; }
+.nav-save.error { background: #fdecea; color: #a3261a; border-color: #f3c1bb; }
+
+/* ================= USUARIOS ================= */
+.lista-usuarios { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.usuario-fila { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.usuario-fila b { font-weight: 600; }
+.usuario-fila span { color: #5a6b74; }
+.usuario-fila em { font-style: normal; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: #0e4a52; background: #e6f4ee; padding: 1px 6px; border-radius: 6px; }
+.usuario-fila small { margin-left: auto; color: #8a9aa3; }
+.lista-usuarios .hint { color: #7a8a93; font-size: 12.5px; }
+
+/* ================= CARGA INICIAL ================= */
+.cargando-datos { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center;
+  background: rgba(250, 248, 255, .88); font-size: 14px; font-weight: 600; color: #0e4a52; }
+.cargando-datos.oculto { display: none; }

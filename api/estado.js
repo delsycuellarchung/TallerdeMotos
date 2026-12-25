@@ -31,7 +31,7 @@ const bool = v => v === true || v === 'true' || v === 1 || v === '1';
 async function leerEstado() {
     const q = sql();
     const [cfg, productos, servicios, trabajadores, proformas, items, ventas, trabajos, gastos, historial] = await Promise.all([
-        q`SELECT nombre, telefono, direccion, nit, tamano_impresion, proforma_n FROM configuracion_taller WHERE id = 1`,
+        q`SELECT nombre, telefono, direccion, nit, tamano_impresion, proforma_n, version FROM configuracion_taller WHERE id = 1`,
         q`SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto FROM productos ORDER BY creado_en`,
         q`SELECT id, nombre, precio FROM servicios ORDER BY creado_en`,
         q`SELECT id, nombre FROM trabajadores ORDER BY nombre`,
@@ -70,6 +70,7 @@ async function leerEstado() {
             tamanoImpresion: c.tamano_impresion === 'carta' ? 'carta' : '80mm',
             proformaN: num(c.proforma_n)
         },
+        version: num(c.version),
         inventario: productos.map(p => ({
             id: p.id,
             nombre: p.nombre,
@@ -321,12 +322,23 @@ function preparar(datos) {
     };
 }
 
+class ConflictoVersion extends Error {
+    constructor(version) { super('conflicto'); this.version = version; }
+}
+
 async function guardarEstado(datos) {
     const d = preparar(datos || {});
     const q = sql();
     const J = v => JSON.stringify(v);
 
-    await q.transaction(tx => [
+    // Control de concurrencia: si otro dispositivo guardó antes, no se pisa.
+    const actual = (await q`SELECT version FROM configuracion_taller WHERE id = 1`)[0];
+    const versionActual = num(actual && actual.version);
+    if (datos && datos.version !== undefined && datos.version !== null) {
+        if (num(datos.version) !== versionActual) throw new ConflictoVersion(versionActual);
+    }
+
+    const resultados = await q.transaction(tx => [
         tx`DELETE FROM proforma_items`,
         tx`DELETE FROM trabajos`,
         tx`DELETE FROM ventas`,
@@ -387,9 +399,11 @@ async function guardarEstado(datos) {
 
         tx`UPDATE configuracion_taller
            SET nombre = ${d.cfg.nombre}, telefono = ${d.cfg.telefono}, direccion = ${d.cfg.direccion}, nit = ${d.cfg.nit},
-               tamano_impresion = ${d.cfg.tamano}, proforma_n = ${d.cfg.proforma_n}, actualizado_en = now()
-           WHERE id = 1`
+               tamano_impresion = ${d.cfg.tamano}, proforma_n = ${d.cfg.proforma_n}, version = version + 1,
+               actualizado_en = now()
+           WHERE id = 1 RETURNING version`
     ]);
+    return versionActual + 1;
 }
 
 module.exports = async function handler(req, res) {
@@ -406,9 +420,12 @@ module.exports = async function handler(req, res) {
     if (req.method === 'POST') {
         try {
             const cuerpo = await leerCuerpo(req);
-            await guardarEstado(cuerpo);
-            return enviar(res, 200, { ok: true });
+            const version = await guardarEstado(cuerpo);
+            return enviar(res, 200, { ok: true, version });
         } catch (e) {
+            if (e instanceof ConflictoVersion) {
+                return enviar(res, 409, { error: 'Los datos cambiaron en otro dispositivo.', version: e.version });
+            }
             return enviar(res, 500, { error: String((e && e.message) || e) });
         }
     }
