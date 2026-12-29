@@ -22,7 +22,15 @@ const K = {
     prof: 'proformasMotos',
     cfg: 'configMotos'
 };
-const DEFAULT_CFG = { nombre: 'Taller de Motos', direccion: '', telefono: '', nit: '', proformaN: 0, tamanoImpresion: '80mm' };
+const DEFAULT_CFG = { nombre: 'Taller de Motos Favio', propietario: '', direccion: '', telefono: '', ci: '', nit: '', proformaN: 0, tamanoImpresion: '80mm' };
+// Datos del taller: se cargan una sola vez si la configuración todavía está vacía.
+const CFG_INICIAL = {
+    nombre: 'Taller de Motos Favio',
+    propietario: 'Fabio Pinto Talamas',
+    direccion: 'Av. 23 de Diciembre, Calle Santa Cruz',
+    ci: '8985629',
+    nit: '8085629015'
+};
 const comoArray = v => Array.isArray(v) ? v : [];
 
 // ---------- Utilidades ----------
@@ -136,6 +144,13 @@ let trabajadores = normalizarTrabajadores(estadoInicial.trabajadores);
 let historial = comoArray(estadoInicial.historial);
 let proformas = comoArray(estadoInicial.proformas);
 let cfg = Object.assign({ ...DEFAULT_CFG }, estadoInicial.cfg && typeof estadoInicial.cfg === 'object' ? estadoInicial.cfg : {});
+if (!cfg.direccion && !cfg.ci && !cfg.nit) {
+    cfg.nombre = cfg.nombre || CFG_INICIAL.nombre;
+    cfg.propietario = cfg.propietario || CFG_INICIAL.propietario;
+    cfg.direccion = CFG_INICIAL.direccion;
+    cfg.ci = CFG_INICIAL.ci;
+    cfg.nit = CFG_INICIAL.nit;
+}
 
 // Lista maestra de empleados. Si no existe todavía, se arma con los nombres
 // que ya aparecen en los trabajos cargados (datos de versiones anteriores).
@@ -176,10 +191,35 @@ document.addEventListener('DOMContentLoaded', () => {
     $('fechaHoy').textContent = new Date().toLocaleDateString('es-BO', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     cargarDatosTaller();
     actualizarUsuarioEncabezado();
+    exigirSesion();
     window.addEventListener('pageshow', () => cargarUsuarioAuth(true));
-    $('inputBarra').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); enviarCodigoManual(); } });
-    $('pfScan').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); escanearAProforma(); } });
-    $('codigoRepuesto').addEventListener('input', actualizarVistaCodigo);
+    $('inputBarra').addEventListener('keydown', e => {
+        // Enter o Tab: hay lectores configurados con cualquiera de los dos como sufijo.
+        if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); enviarCodigoManual(); }
+    });
+    $('inputBarra').addEventListener('input', alEscribirCodigo);
+    // (El campo de escaneo de proformas se quitó de la pantalla.)
+    // Lector físico: captura el escaneo aunque el foco no esté en el campo (solo en Ventas).
+    // En fase de captura: así los avisos de SweetAlert (que cortan la propagación del teclado)
+    // no se comen la lectura del lector.
+    document.addEventListener('keydown', capturarEscaneoGlobal, true);
+    if ($('buscadorRepuestos')) $('buscadorRepuestos').addEventListener('input', alEscribirBuscador);
+    $('codigoRepuesto').addEventListener('input', () => { actualizarVistaCodigo(); terminarPistola(); });
+    $('codigoRepuesto').addEventListener('keydown', e => {
+        // La pistola cierra con Enter (o Tab): se da la lectura por terminada
+        // y el código queda marcado como leído del envase (no se le cambia el formato).
+        if (e.key === 'Enter' || e.key === 'Tab') {
+            e.preventDefault();
+            if (pistolaEnCurso) {
+                const leido = $('codigoRepuesto').value.trim();
+                if (leido) codigoEscaneadoValor = leido;
+                pistolaEnCurso = false;
+            }
+            terminarPistola();
+            $('codigoRepuesto').blur();
+        }
+    });
+    $('codigoRepuesto').addEventListener('blur', () => { pistolaEnCurso = false; });
     render();
     actualizarVistaCodigo();
     calcSplitTrabajo();
@@ -198,7 +238,10 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('focus', mostrarAlertaStockDiaria);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) mostrarAlertaStockDiaria(); });
     if (typeof setInterval === 'function') setInterval(mostrarAlertaStockDiaria, 60000);
-    if (typeof setInterval === 'function') setInterval(revisarCambiosRemotos, 45000);
+    if (typeof setInterval === 'function') setInterval(revisarCambiosRemotos, INTERVALO_SYNC);
+    // Al volver a la pestaña se refresca al instante.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('focus', revisarCambiosRemotos);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarCambiosRemotos(); });
     // Sincroniza cambios hechos desde otra pestaña del mismo navegador.
     window.addEventListener('storage', e => {
         if (e.key !== DB_KEY || !e.newValue) return;
@@ -250,6 +293,17 @@ function clienteNeonAuth() {
         }
     } catch { /* sin cliente de auth */ }
     return null;
+}
+
+// Sin sesión iniciada no se entra al sistema: vuelve a la pantalla de login.
+async function exigirSesion() {
+    const cliente = clienteNeonAuth();
+    if (!cliente || typeof cliente.getSession !== 'function') return;
+    try {
+        const res = await cliente.getSession();
+        const u = res && res.data && res.data.user;
+        if (!u) { try { window.location.href = 'login/index.html'; } catch { /* sin navegación */ } }
+    } catch { /* sin conexión: se sigue con los datos locales */ }
 }
 
 async function cargarUsuarioAuth(forzar) {
@@ -311,6 +365,7 @@ function cerrarMenu() {
 
 function irA(vista) {
     vistaActual = vista;
+    if (vista === 'ventas') marcarEscaneo('Listo para escanear: pasá el lector por la etiqueta.');
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + vista));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === vista));
     $('tituloVista').textContent = TITULOS[vista];
@@ -319,7 +374,7 @@ function irA(vista) {
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (vista === 'ventas') setTimeout(() => $('inputBarra').focus(), 150);
-    else if (vista === 'proformas') { setTimeout(() => $('pfScan').focus(), 150); cargarUsuarios(); }
+    else if (vista === 'proformas') { cargarUsuarios(); }
 }
 
 function persistir() {
@@ -339,6 +394,8 @@ var estadoSincronizado = false;
 var temporizadorEnvio = null;
 var versionRemota = 0;
 var reintentosEnvio = 0;
+var cambiosSinGuardar = false;   // hay un cambio hecho acá que todavía no está en la base
+var reintentosConflicto = 0;
 
 function estadoActual() {
     return { version: versionRemota, inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, cfg };
@@ -415,38 +472,52 @@ async function enviarEstadoNeon() {
             body: JSON.stringify(estadoActual())
         });
         if (r.status === 409) {
-            // Otro dispositivo guardó antes: se recargan los datos actuales.
-            clearTimeout(temporizadorEnvio);
-            temporizadorEnvio = null;
+            // Otro dispositivo guardó antes. No se pierde lo recién hecho: se toma la
+            // versión nueva de la base y se reenvía el estado completo con ese número.
+            const j = await r.json().catch(() => ({}));
+            if (j && j.version !== undefined) versionRemota = Number(j.version) || versionRemota;
+            reintentosConflicto++;
+            if (reintentosConflicto <= 3) {
+                clearTimeout(temporizadorEnvio);
+                temporizadorEnvio = setTimeout(() => { temporizadorEnvio = null; enviarEstadoNeon(); }, 150);
+                return false;
+            }
+            // Si sigue chocando, se recargan los datos de la base.
+            reintentosConflicto = 0;
             await cargarEstadoNeon(true);
             pintarEstadoGuardado('ok');
-            if (typeof Swal !== 'undefined') {
-                Swal.fire({ icon: 'info', title: 'Datos actualizados', text: 'Otro dispositivo guardó cambios. Se cargaron los datos más recientes.', timer: 2600, showConfirmButton: false });
-            }
             return true;
         }
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const j = await r.json().catch(() => ({}));
         if (j && j.version !== undefined) versionRemota = Number(j.version) || versionRemota;
-        reintentosEnvio = 0;
+        reintentosEnvio = 0; reintentosConflicto = 0;
+        cambiosSinGuardar = false;
+        estadoSincronizado = true;   // la base ya tiene este mismo estado
         pintarEstadoGuardado('ok');
         return true;
     } catch {
-        // Sin conexión: queda la copia del navegador y se reintenta.
-        pintarEstadoGuardado('error');
-        reintentosEnvio = Math.min(reintentosEnvio + 1, 6);
-        const espera = Math.min(30000, 2000 * reintentosEnvio);
-        clearTimeout(temporizadorEnvio);
-        temporizadorEnvio = setTimeout(() => { enviarEstadoNeon(); }, espera);
+        // Sin conexión: se reintenta hasta que la base reciba el cambio.
+        programarReintento();
         return false;
     }
 }
 
+// Reintento con espera creciente mientras no se pueda guardar en la base.
+function programarReintento() {
+    pintarEstadoGuardado('error');
+    reintentosEnvio = Math.min(reintentosEnvio + 1, 6);
+    const espera = Math.min(15000, 1000 * reintentosEnvio);
+    clearTimeout(temporizadorEnvio);
+    temporizadorEnvio = setTimeout(() => { temporizadorEnvio = null; enviarEstadoNeon(); }, espera);
+}
+
 // Junta varios cambios seguidos en un solo envío a la base.
 function programarEnvioNeon() {
-    if (!estadoSincronizado || typeof setTimeout !== 'function') return;
+    cambiosSinGuardar = true;
+    if (typeof setTimeout !== 'function') return;
     clearTimeout(temporizadorEnvio);
-    temporizadorEnvio = setTimeout(() => { enviarEstadoNeon(); }, 700);
+    temporizadorEnvio = setTimeout(() => { temporizadorEnvio = null; enviarEstadoNeon(); }, 400);
 }
 
 // Trae el estado de la base al iniciar. Si la base está vacía y el navegador
@@ -455,7 +526,7 @@ async function cargarEstadoNeon(esConflicto) {
     if (typeof fetch !== 'function') return false;
     try {
         const r = await fetch('api/estado', { cache: 'no-store', headers: await encabezadosAuth() });
-        if (!r.ok) return false;
+        if (!r.ok) { pintarEstadoGuardado('error'); return false; }
         const d = await r.json();
         if (esConflicto) {
             inventario = normalizarInventario(d.inventario); servicios = comoArray(d.servicios);
@@ -495,21 +566,39 @@ async function cargarEstadoNeon(esConflicto) {
         migrarFotosLocales();
         return true;
     } catch {
+        pintarEstadoGuardado('error');
         return false;
     }
 }
 
-// Cada 45 s se consulta la versión de la base: si otro dispositivo guardó,
-// se traen los datos nuevos automáticamente.
+// Los datos son del taller: lo que guarda un administrador lo ven todos.
+// Cada pocos segundos se consulta la versión de la base y, si otro usuario
+// guardó, se traen los datos nuevos automáticamente.
+var INTERVALO_SYNC = 8000;
+
 async function revisarCambiosRemotos() {
-    if (!estadoSincronizado || typeof fetch !== 'function') return;
+    if (typeof fetch !== 'function') return;
     if (temporizadorEnvio) return; // hay un guardado en curso
+    if (cambiosSinGuardar) return; // primero se guarda lo de acá, si no se perdería
     if (typeof document !== 'undefined' && document.hidden) return;
+
+    // Si la carga inicial no llegó a hacerse (sin sesión al arrancar), se reintenta.
+    if (!estadoSincronizado) {
+        const ok = await cargarEstadoNeon();
+        if (ok && typeof toast === 'function') toast('info', 'Datos del taller cargados');
+        return;
+    }
+
     try {
-        const r = await fetch('api/estado', { cache: 'no-store', headers: await encabezadosAuth() });
+        const r = await fetch('api/estado?meta=1', { cache: 'no-store', headers: await encabezadosAuth() });
         if (!r.ok) return;
         const d = await r.json();
-        if (Number(d.version) > versionRemota) await cargarEstadoNeon(true);
+        if (Number(d.version) > versionRemota) {
+            // No interrumpir si hay un cuadro de diálogo abierto (edición en curso).
+            if (typeof Swal !== 'undefined' && typeof Swal.isVisible === 'function' && Swal.isVisible()) return;
+            await cargarEstadoNeon(true);
+            if (typeof toast === 'function') toast('info', 'Datos actualizados por otro usuario');
+        }
     } catch { /* sin conexión */ }
 }
 
@@ -804,26 +893,180 @@ function calcMargenForm() {
     el.classList.toggle('neg', g < 0);
 }
 
-function generarCodigo() {
+// Dígito verificador de EAN-13.
+function ean13Check(d12) {
+    let s = 0;
+    for (let i = 0; i < 12; i++) s += Number(d12[i]) * (i % 2 === 0 ? 1 : 3);
+    return String((10 - (s % 10)) % 10);
+}
+// Códigos nuevos en formato EAN-13 (13 dígitos, como los de los productos del súper):
+// los lee cualquier lector y también la cámara del teléfono.
+const esEAN13 = c => /^\d{13}$/.test(String(c || ''));
+function generarCodigoEAN13() {
     let c;
-    do { c = 'TM' + Date.now().toString().slice(-8) + Math.floor(Math.random() * 90 + 10); }
-    while (inventario.some(p => p.codigo === c));
+    do {
+        let base = '20';                       // prefijo de uso interno
+        for (let i = 0; i < 10; i++) base += Math.floor(Math.random() * 10);
+        c = base + ean13Check(base);
+    } while (inventario.some(p => p.codigo === c));
     return c;
 }
-function generarCodigoForm() { $('codigoRepuesto').value = generarCodigo(); actualizarVistaCodigo(); }
+// Los códigos nuevos vuelven al formato de siempre (TM + números).
+// Los códigos se generan en formato EAN-13 (13 números), el mismo tipo que traen
+// los envases: es el único que leen los lectores de mano configurados para comercio.
+// Un código con letras (TM...) no lo lee ese tipo de lector.
+function generarCodigo() { return generarCodigoEAN13(); }
+
+// Pasa los códigos viejos (TM...) al formato EAN-13 que leen todos los lectores.
+async function adaptarCodigosParaLector() {
+    // No se tocan los códigos que vienen del envase (8, 12, 13 o 14 dígitos).
+    const viejos = inventario.filter(p => !esCodigoDeFabrica(p.codigo)).length;
+    if (!viejos) { toast('info', 'Todos los códigos ya son del tipo EAN-13'); return; }
+    const r = await Swal.fire({
+        icon: 'question', title: 'Cambiar códigos al formato EAN-13',
+        html: `<div style="font-size:14px;line-height:1.6;text-align:left">Se cambiarán los códigos de <b>${viejos}</b> producto(s) al formato EAN-13 (el mismo que traen los envases), que es el único que lee tu lector.<br><br>Los productos que ya tienen el código del envase <b>no se tocan</b>.<br><br>Después hay que <b>imprimir las etiquetas nuevas</b>: las viejas (TM...) dejan de andar.</div>`,
+        showCancelButton: true, confirmButtonText: 'Sí, cambiar', cancelButtonText: 'Cancelar', confirmButtonColor: '#0b1f3a'
+    });
+    if (!r.isConfirmed) return;
+    let n = 0;
+    inventario.forEach(p => { if (!esCodigoDeFabrica(p.codigo)) { p.codigo = generarCodigoEAN13(); n++; } });
+    persistir(); render();
+    Swal.fire({ icon: 'success', title: 'Listo', text: `Se actualizaron ${n} producto(s). Imprimí las etiquetas nuevas.` });
+}
+function generarCodigoForm() { codigoEscaneadoValor = ''; $('codigoRepuesto').value = generarCodigo(); actualizarVistaCodigo(); }
+
+// Código que vino del envase (escaneado): se guarda tal cual, sin pasarlo a EAN-13.
+let codigoEscaneadoValor = '';
+let lectorFormulario = null;
+let esperandoPistola = false, pistolaEnCurso = false;
+
+// En el celular se escanea con la cámara; en la compu, con la pistola lectora.
+function esDispositivoMovil() {
+    const ua = String((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+    if (/Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(ua)) return true;
+    return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        && window.matchMedia('(pointer: coarse)').matches;
+}
+
+// Botón Escanear del formulario de producto.
+function escanearCodigo() {
+    if (esDispositivoMovil()) { escanearCodigoFormulario(); return; }   // cámara del celular
+    const inp = $('codigoRepuesto');
+    if (!inp) return;
+    esperandoPistola = true;
+    pistolaEnCurso = true;
+    inp.focus();
+    inp.select();
+    const btn = $('btnEscanearCodigo');
+    if (btn) {
+        if (!btn.dataset.texto) btn.dataset.texto = btn.innerHTML;
+        btn.innerHTML = ic('barcode') + ' Esperando pistola…';
+    }
+    toast('info', 'Pasá la pistola por el código del envase.', 2500);
+}
+
+// Vuelve el botón a su estado normal cuando ya se leyó el código.
+function terminarPistola() {
+    if (!esperandoPistola) return;
+    esperandoPistola = false;
+    const btn = $('btnEscanearCodigo');
+    if (btn && btn.dataset.texto) btn.innerHTML = btn.dataset.texto;
+}
+
+// Escanea el código de fábrica del producto mientras se está creando/editando:
+// lo leído queda en el campo de código para guardarlo con los demás datos.
+async function escanearCodigoFormulario() {
+    if (typeof Html5Qrcode === 'undefined') {
+        Swal.fire({ icon: 'error', title: 'Escáner no disponible', text: 'No se cargó la librería del lector. Escribí el código del envase a mano.' });
+        return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        Swal.fire({ icon: 'info', title: 'Cámara no disponible', text: 'El navegador no permite usar la cámara acá. Abrí el sistema desde http://localhost o HTTPS, o escribí el código a mano.' });
+        return;
+    }
+    await Swal.fire({
+        title: 'Escanear código del producto',
+        html: `<div id="lectorFormulario" style="width:100%"></div>
+            <p style="font-size:13px;color:#6b7a90;margin-top:8px">Apuntá la cámara al código de barras que viene en el envase.</p>`,
+        showCancelButton: true,
+        confirmButtonText: 'Cerrar',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#0b1f3a',
+        cancelButtonColor: '#e8eded',
+        didOpen: () => iniciarLectorFormulario(),
+        willClose: () => detenerLectorFormulario()
+    });
+    await detenerLectorFormulario();
+}
+
+async function iniciarLectorFormulario() {
+    try {
+        const F = Html5QrcodeSupportedFormats;
+        lectorFormulario = new Html5Qrcode('lectorFormulario', {
+            verbose: false,
+            formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF]
+        });
+        await lectorFormulario.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, txt => {
+            const codigo = String(txt || '').trim();
+            if (!codigo) return;
+            beep();
+            codigoEscaneadoValor = codigo;
+            $('codigoRepuesto').value = codigo;
+            actualizarVistaCodigo();
+            detenerLectorFormulario();
+            Swal.close();
+            toast('success', `Código leído: ${codigo}`);
+        }, () => {});
+    } catch {
+        lectorFormulario = null;
+        Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador. La cámara requiere abrir el sistema desde http://localhost o HTTPS.' });
+    }
+}
+
+async function detenerLectorFormulario() {
+    if (!lectorFormulario) return;
+    try { await lectorFormulario.stop(); lectorFormulario.clear(); } catch { /* ya detenida */ }
+    lectorFormulario = null;
+}
+
+// Los códigos que vienen de fábrica en el envase se respetan tal cual:
+// EAN-8 (8 dígitos), UPC-A (12), EAN-13 (13) e ITF-14 (14).
+// Si se cambian, después el lector no encuentra el producto.
+function esCodigoDeFabrica(c) {
+    const s = String(c || '');
+    if (!/^\d+$/.test(s)) return false;
+    return s.length === 8 || s.length === 12 || s.length === 13 || s.length === 14;
+}
+
+// Un código numérico corto (escrito a mano, inventado) se completa a EAN-13,
+// que es el formato que leen los lectores de mano de comercio.
+function normalizarCodigoEscrito(codigo) {
+    const c = String(codigo || '').trim();
+    if (!c) return '';
+    if (esCodigoDeFabrica(c)) return c;
+    if (/^\d+$/.test(c) && c.length <= 12) {
+        const base = ('2' + c).padStart(12, '0').slice(0, 12);
+        return base + ean13Check(base);
+    }
+    return c;   // con letras queda igual (ese formato loe otro tipo de lector)
+}
 
 // Muestra la imagen del código de barras en el formulario y habilita el botón de imprimir.
 function actualizarVistaCodigo() {
     const box = $('codigoPreview'), btn = $('btnImprimirCodigo');
     if (!box || !btn) return;
-    const codigo = $('codigoRepuesto').value.trim();
-    if (!codigo) {
+    const escrito = $('codigoRepuesto').value.trim();
+    if (!escrito) {
         box.innerHTML = '<span class="codigo-vacio">Sin código aún. Generá o escribí uno.</span>';
         btn.style.display = 'none';
         return;
     }
+    const codigo = escrito === codigoEscaneadoValor ? escrito : normalizarCodigoEscrito(escrito);
     try {
-        box.innerHTML = crearSVGBarras(codigo, 56);
+        const aviso = codigo !== escrito
+            ? `<div style="font-size:12px;color:#6b7a90;margin-top:6px">Se guardará como <b>${esc(codigo)}</b> (formato EAN-13)</div>`
+            : '';
+        box.innerHTML = crearSVGBarras(codigo, 56) + aviso;
         btn.style.display = '';
     } catch {
         box.innerHTML = '<span class="codigo-vacio">Código no válido para código de barras.</span>';
@@ -833,10 +1076,11 @@ function actualizarVistaCodigo() {
 
 // Imprime la etiqueta con el código del formulario (antes de guardar).
 function imprimirEtiquetaForm() {
-    const codigo = $('codigoRepuesto').value.trim();
+    const escrito = $('codigoRepuesto').value.trim();
+    const codigo = escrito === codigoEscaneadoValor ? escrito : normalizarCodigoEscrito(escrito);
     if (!codigo) return;
     const nombre = $('nombreRepuesto').value.trim() || 'Producto';
-    imprimirHTML(`<html><body style="font-family:Arial;text-align:center;margin:20px"><div style="display:inline-block;border:1px dashed #999;padding:10px 16px"><div style="font-weight:bold">${esc(nombre)}</div>${crearSVGBarras(codigo, 60)}</div></body></html>`);
+    imprimirEtiqueta(codigo, nombre, false);
 }
 
 function comprimirImagen(file, max = 360) {
@@ -871,7 +1115,7 @@ function pintarFotoForm() {
 
 function limpiarFormProducto() {
     ['nombreRepuesto', 'codigoRepuesto', 'cantidadActual', 'precioCompra', 'precioVenta', 'ubicacionRepuesto'].forEach(i => $(i).value = '');
-    fotoTemp = ''; editandoId = null;
+    fotoTemp = ''; editandoId = null; codigoEscaneadoValor = ''; terminarPistola();
     pintarFotoForm(); calcMargenForm();
     $('tituloFormProducto').textContent = 'Nuevo producto';
     $('btnGuardarProducto').innerHTML = ic('check') + 'Guardar producto';
@@ -888,7 +1132,10 @@ async function agregarRepuesto() {
     const precioCompra = Math.max(0, num($('precioCompra').value));
     const precioVenta = Math.max(0, num($('precioVenta').value));
     const ubicacion = $('ubicacionRepuesto').value.trim() || 'Sin asignar';
-    const codigo = $('codigoRepuesto').value.trim();
+    // Si el código vino escaneado del envase se guarda tal cual (es el de fábrica).
+    const codigoEscrito = $('codigoRepuesto').value.trim();
+    const codigo = codigoEscrito && codigoEscrito === codigoEscaneadoValor ? codigoEscrito : normalizarCodigoEscrito(codigoEscrito);
+    if (codigo) { $('codigoRepuesto').value = codigo; }
 
     if (!nombre || isNaN(cantidad) || cantidad < 0 || (!editandoId && cantidad <= 0)) {
         Swal.fire({ icon: 'error', title: 'Datos incompletos', text: 'El nombre y la cantidad son obligatorios.' }); return;
@@ -932,7 +1179,7 @@ async function agregarRepuesto() {
 
 function editarProducto(id) {
     const p = inventario.find(x => x.id === id); if (!p) return;
-    editandoId = id; fotoTemp = p.foto || '';
+    editandoId = id; fotoTemp = p.foto || ''; codigoEscaneadoValor = '';
     $('nombreRepuesto').value = p.nombre; $('codigoRepuesto').value = p.codigo;
     $('cantidadActual').value = p.cantidadActual; $('unidadRepuesto').value = p.unidad;
     $('precioCompra').value = p.precioCompra; $('precioVenta').value = p.precioVenta;
@@ -1169,10 +1416,35 @@ async function eliminarServicio(id) {
 }
 
 // ---------- Etiqueta de barras ----------
-function crearSVGBarras(codigo, alto = 70) {
+function crearSVGBarras(codigo, alto = 70, grande = false) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    JsBarcode(svg, codigo, { format: 'CODE128', height: alto, displayValue: true, fontSize: 16, margin: 8 });
+    // EAN-13 si el código tiene 13 dígitos; si no, CODE128.
+    const formato = esEAN13(codigo) ? 'EAN13' : 'CODE128';
+    JsBarcode(svg, codigo, {
+        format: formato, height: alto, displayValue: true,
+        fontSize: grande ? 22 : 16, margin: grande ? 14 : 8, width: grande ? 3 : 2
+    });
     return svg.outerHTML;
+}
+// Etiqueta imprimible. La grande usa barras más anchas y más altas: es la que
+// leen los lectores cuando la normal sale chica o borrosa.
+function etiquetaHTML(codigo, nombre, grande = false) {
+    // Sin @page: se imprime en el papel que tenga la impresora (A4, carta, 80 mm...).
+    // Pedir un tamaño especial (90x62 mm) dejaba la impresora trabada: sonaba y
+    // no sacaba papel. La etiqueta se centra arriba y las barras salen a su tamaño real.
+    return `<!DOCTYPE html><html><head><meta charset="utf-8">`
+        + `<style>html,body{margin:0;padding:6mm;box-sizing:border-box}`
+        + `body{font-family:Arial;text-align:center}`
+        + `.et{border:1px dashed #999;padding:${grande ? '5mm 6mm' : '4mm 5mm'};display:inline-block}`
+        + `.et .n{font-weight:bold;font-size:${grande ? 26 : 18}px;margin-bottom:6px;line-height:1.2}`
+        + `svg{display:block;margin:0 auto}</style></head>`
+        + `<body><div class="et"><div class="n">${esc(nombre)}</div>`
+        + `${crearSVGBarras(codigo, grande ? 130 : 70, grande)}</div></body></html>`;
+}
+// La etiqueta se imprime en un marco con el ancho real del papel:
+// si el marco mide 0 px, el navegador la imprime diminuta y ningún lector la lee.
+function imprimirEtiqueta(codigo, nombre, grande = false) {
+    imprimirHTML(etiquetaHTML(codigo, nombre, grande), { width: grande ? '100mm' : '90mm' });
 }
 function verEtiqueta(id) {
     const p = inventario.find(x => x.id === id);
@@ -1183,9 +1455,7 @@ function verEtiqueta(id) {
         html: `<div style="background:#fff;padding:8px">${svg}</div>`,
         showCancelButton: true, confirmButtonText: ic('printer') + ' Imprimir etiqueta', cancelButtonText: 'Cerrar', confirmButtonColor: '#0b1f3a'
     }).then(r => {
-        if (r.isConfirmed) {
-            imprimirHTML(`<html><body style="font-family:Arial;text-align:center;margin:20px"><div style="display:inline-block;border:1px dashed #999;padding:10px 16px"><div style="font-weight:bold">${esc(p.nombre)}</div>${crearSVGBarras(p.codigo, 60)}</div></body></html>`);
-        }
+        if (r.isConfirmed) imprimirEtiqueta(p.codigo, p.nombre, false);
     });
 }
 
@@ -1440,7 +1710,7 @@ async function toggleCamara() {
             formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.CODABAR]
         });
         await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, txt => procesarCodigo(txt), () => {});
-        $('btnCamara').innerHTML = ic('stop') + ' Detener cámara';
+        const btnCam = $('btnCamara'); if (btnCam) btnCam.innerHTML = ic('stop') + ' Detener cámara';
     } catch {
         scanner = null;
         Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador. La cámara requiere abrir el sistema desde http://localhost o HTTPS.' });
@@ -1460,6 +1730,167 @@ function enviarCodigoManual() {
     procesarCodigo(v);
 }
 
+// Mensaje de estado del escáner (se ve en la tarjeta, debajo del campo).
+function marcarEscaneo(texto, tipo = '') {
+    const el = $('scanEstado');
+    if (!el) return;
+    el.textContent = texto;
+    el.className = 'scan-estado' + (tipo ? ' ' + tipo : '');
+}
+
+// Muchos lectores no mandan Enter (o mandan otro sufijo): el código llega de golpe.
+// Si los caracteres entraron a velocidad de lector y no de dedos, se procesa solo.
+let tiemposCodigo = [], temporizadorRafaga = null;
+function alEscribirCodigo() {
+    const t = Date.now();
+    tiemposCodigo.push(t);
+    if (tiemposCodigo.length > 40) tiemposCodigo.shift();
+    if (temporizadorRafaga) clearTimeout(temporizadorRafaga);
+    temporizadorRafaga = setTimeout(() => {
+        const valor = ($('inputBarra')?.value || '').trim();
+        const marcas = tiemposCodigo.slice(-Math.max(valor.length, 1));
+        tiemposCodigo = [];
+        if (valor.length < 4) return;
+        const intervalo = marcas.length > 1 ? (marcas[marcas.length - 1] - marcas[0]) / (marcas.length - 1) : 999;
+        if (intervalo < 40) enviarCodigoManual();
+    }, 180);
+}
+
+// Un lector USB escribe el código como si fuera teclado y termina con Enter.
+// Si el foco quedó fuera del campo (tras cerrar un aviso, tocar la tabla, etc.),
+// acá se recuperan esas teclas para que el producto igual entre a la venta.
+let bufferEscaneo = '', bufferEscaneoHora = 0, bufferEscaneoInicio = 0, bufferEscaneoTeclas = 0;
+let campoEscaneo = null, campoEscaneoValor = null;
+function esCampoEditable(el) {
+    if (!el) return false;
+    const tag = String(el.tagName || '').toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true;
+}
+// Campos de la pantalla de Ventas donde el cursor puede quedar mientras se escanea
+// (cliente, descuento, cantidades...). Si el lector escribe ahí, el código se recupera
+// y el producto entra igual al carrito en vez de quedar pegado como texto.
+function campoDeVenta(el) {
+    if (!el) return false;
+    const id = String(el.id || '');
+    if (id === 'inputBarra' || id === 'buscadorRepuestos' || id === 'codigoRepuesto') return false;
+    if (id === 'carritoCliente' || id === 'carritoDescuento') return true;
+    if (id === 'cantidadGastarOrden' || id === 'precioVentaOrden' || id === 'selectRepuestoOrden') return true;
+    const cls = String(el.className || '');
+    return cls.includes('cart-qty') || cls.includes('cart-price');
+}
+// Quita del campo el texto que escribió el lector (si quedó pegado).
+// Se restaura lo que había antes de la ráfaga: en un campo numérico el lector solo
+// deja los dígitos y borrarlos por sufijo no alcanza.
+function limpiarCodigoDelCampo(el, code, valorPrevio) {
+    if (!el || typeof el.value !== 'string') return;
+    if (typeof valorPrevio === 'string' && valorPrevio !== el.value) { el.value = valorPrevio; return; }
+    if (!code) return;
+    const v = el.value;
+    if (v.endsWith(code)) { el.value = v.slice(0, v.length - code.length); return; }
+    const digitos = code.replace(/\D/g, '');
+    if (digitos && v.endsWith(digitos)) el.value = v.slice(0, v.length - digitos.length);
+    else if (v.trim() === code) el.value = '';
+}
+// ¿Hay un cuadro de diálogo abierto que deba atajar el teclado? (los toasts no cuentan)
+function modalBloqueante() {
+    if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return false;
+    const c = document.querySelector('.swal2-container.swal2-shown');
+    if (!c) return false;
+    return !c.querySelector('.swal2-toast');
+}
+
+let temporizadorEscaneoGlobal = null;
+function capturarEscaneoGlobal(e) {
+    if (!e) return;
+    if (modalBloqueante()) return;
+    if (e.ctrlKey || e.altKey || e.metaKey) return;
+    const activo = document.activeElement;
+    const campo = esCampoEditable(activo) ? activo : null;
+    // Los formularios (productos, proformas, etc.) siguen escribiéndose normal.
+    if (campo && !campoDeVenta(campo)) return;
+    const ahora = Date.now();
+    if (ahora - bufferEscaneoHora > 1500) { bufferEscaneo = ''; bufferEscaneoTeclas = 0; }
+    if (!bufferEscaneo) {
+        bufferEscaneoInicio = ahora;
+        campoEscaneo = campo || null;
+        campoEscaneoValor = campo ? String(campo.value ?? '') : null;
+    }
+    bufferEscaneoHora = ahora;
+    // Ráfaga de lector: las teclas llegan mucho más rápido que a mano.
+    const esRafaga = () => {
+        if (bufferEscaneoTeclas < 4) return false;
+        const ms = (ahora - bufferEscaneoInicio) / Math.max(bufferEscaneoTeclas - 1, 1);
+        return ms < 40;
+    };
+    if (e.key === 'Enter' || e.key === 'Tab') {
+        const v = bufferEscaneo.trim();
+        const rafaga = esRafaga();
+        bufferEscaneo = ''; bufferEscaneoTeclas = 0;
+        if (temporizadorEscaneoGlobal) clearTimeout(temporizadorEscaneoGlobal);
+        // En un campo de Ventas solo se toma como escaneo si vino del lector.
+        if (campo && !(rafaga || buscarProductoEscaneado(v))) return;
+        if (!v) return;
+        if (campo) limpiarCodigoDelCampo(campo, v, campoEscaneo === campo ? campoEscaneoValor : null);
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        enviarEscaneoGlobal(v);
+        return;
+    }
+    if (typeof e.key === 'string' && e.key.length === 1) {
+        bufferEscaneo += e.key;
+        bufferEscaneoTeclas++;
+        // Lector sin Enter: al cortar la ráfaga se procesa igual.
+        if (temporizadorEscaneoGlobal) clearTimeout(temporizadorEscaneoGlobal);
+        temporizadorEscaneoGlobal = setTimeout(() => {
+            // Solo cuenta si de verdad pasó la pausa (los tests ejecutan el timer al instante).
+            if (Date.now() - bufferEscaneoHora < 120) return;
+            const v = bufferEscaneo.trim();
+            const rafaga = esRafaga();
+            bufferEscaneo = ''; bufferEscaneoTeclas = 0;
+            if (v.length < 4) return;
+            if (campo) {
+                if (!rafaga) return;
+                limpiarCodigoDelCampo(campo, v, campoEscaneo === campo ? campoEscaneoValor : null);
+            }
+            enviarEscaneoGlobal(v);
+        }, 180);
+    }
+}
+
+// Un escaneo vale desde cualquier pantalla: si el código es de un producto,
+// lleva a Ventas y lo suma al carrito.
+function enviarEscaneoGlobal(code) {
+    const prod = buscarProductoEscaneado(code);
+    // En Ventas se procesa siempre (incluye el aviso de "código no registrado").
+    if (vistaActual === 'ventas') { procesarCodigo(code); return; }
+    // Fuera de Ventas solo si el código es de un producto conocido.
+    if (!prod) return;
+    irA('ventas');
+    procesarCodigo(code);
+}
+
+// Mucha gente escanea con el cursor en el buscador del inventario: también cuenta.
+let marcasBuscador = [], temporizadorBuscador = null;
+function alEscribirBuscador() {
+    const t = Date.now();
+    marcasBuscador.push(t);
+    if (marcasBuscador.length > 40) marcasBuscador.shift();
+    if (temporizadorBuscador) clearTimeout(temporizadorBuscador);
+    temporizadorBuscador = setTimeout(() => {
+        if (Date.now() - marcasBuscador[marcasBuscador.length - 1] < 120) return;
+        const inp = $('buscadorRepuestos');
+        const valor = (inp && inp.value ? inp.value : '').trim();
+        const marcas = marcasBuscador.slice(-Math.max(valor.length, 1));
+        marcasBuscador = [];
+        if (valor.length < 4) return;
+        const intervalo = marcas.length > 1 ? (marcas[marcas.length - 1] - marcas[0]) / (marcas.length - 1) : 999;
+        if (intervalo >= 40) return;            // escrito a mano, no por lector
+        if (!buscarProductoEscaneado(valor)) return;
+        if (inp) inp.value = '';
+        irA('ventas');
+        procesarCodigo(valor);
+    }, 180);
+}
+
 // Busca un producto del inventario por código de barras exacto o por nombre exacto.
 function buscarProductoEscaneado(code) {
     const c = String(code || '').trim().toLowerCase();
@@ -1475,16 +1906,28 @@ async function procesarCodigo(raw) {
     escaneoBloqueado = true;
     beep();
     try {
-        const prod = buscarProductoEscaneado(code);
+        let prod = buscarProductoEscaneado(code);
+        if (!prod) {
+            // Antes de decir "no registrado" se verifica en la base: el producto pudo
+            // haberse cargado en otro dispositivo.
+            if (cambiosSinGuardar) await enviarEstadoNeon();
+            if (await cargarEstadoNeon(true)) prod = buscarProductoEscaneado(code);
+        }
         if (prod) {
+            // Un producto sin stock igual entra a la lista (el aviso no corta el escaneo:
+            // un cuadro de diálogo se roba las lecturas siguientes).
             if (prod.cantidadActual <= 0) {
-                await Swal.fire({ icon: 'warning', title: 'Sin stock', text: `"${prod.nombre}" no tiene unidades disponibles.` });
+                agregarProductoACarrito(prod);
+                marcarEscaneo(`⚠ ${code} → ${prod.nombre}: sin stock (agregado igual)`, 'warn');
                 return;
             }
             // Escaneo continuo: cada lectura suma una línea al carrito de venta.
+            // Sin aviso flotante: el toast de SweetAlert le roba el foco al campo y se come
+            // las lecturas siguientes. La confirmación va en el estado + el pitido.
             agregarProductoACarrito(prod);
-            toast('success', `Agregado al carrito: ${prod.nombre}`);
+            marcarEscaneo(`✓ ${code} → ${prod.nombre} (agregado)`, 'ok');
         } else {
+            marcarEscaneo(`✗ ${code}: ese código no está en el inventario`, 'err');
             const r = await Swal.fire({
                 icon: 'question', title: 'Código no registrado',
                 text: `El código ${code} no pertenece a ningún producto. ¿Desea registrarlo ahora?`,
@@ -1493,7 +1936,7 @@ async function procesarCodigo(raw) {
             if (r.isConfirmed) { irA('inventario'); cambiarTab('productos'); $('codigoRepuesto').value = code; $('nombreRepuesto').focus(); }
         }
     } finally {
-        setTimeout(() => { escaneoBloqueado = false; const b = $('inputBarra'); if (b && vistaActual === 'ventas') b.focus(); }, 600);
+        setTimeout(() => { escaneoBloqueado = false; const b = $('inputBarra'); if (b && vistaActual === 'ventas' && !modalBloqueante()) b.focus(); }, 250);
     }
 }
 
@@ -1635,6 +2078,8 @@ async function registrarVentaCarrito() {
     actualizarImporteLinea();
     persistir(); render();
     toast('success', `Venta registrada: ${bs(t.total)}`);
+    // Deja el campo listo para escanear la próxima venta.
+    const ib = $('inputBarra'); if (ib && typeof ib.focus === 'function') ib.focus();
 }
 
 // Agrega un producto del inventario como línea de la proforma (cantidad 1 por defecto).
@@ -1660,6 +2105,7 @@ function agregarProductoAProforma(prod, cantidad = 1) {
 // Escaneo dentro de la sección Proformas: agrega directo la línea (contexto proforma).
 function escanearAProforma() {
     const input = $('pfScan');
+    if (!input) return;
     const code = input.value.trim();
     if (!code) return;
     input.value = '';
@@ -2336,9 +2782,11 @@ function htmlTicket(doc) {
     </style></head><body><div class="ticket">
         <div class="t-head">
             <div class="t-brand">${esc(cfg.nombre)}</div>
+            ${cfg.propietario ? `<div class="t-sub">${esc(cfg.propietario)}</div>` : ''}
             ${cfg.direccion ? `<div class="t-sub">${esc(cfg.direccion)}</div>` : ''}
-            ${cfg.telefono ? `<div class="t-sub">Tel: ${esc(cfg.telefono)}</div>` : ''}
+            ${cfg.ci ? `<div class="t-sub">CI: ${esc(cfg.ci)}</div>` : ''}
             ${cfg.nit ? `<div class="t-sub">NIT: ${esc(cfg.nit)}</div>` : ''}
+            ${cfg.telefono ? `<div class="t-sub">Tel: ${esc(cfg.telefono)}</div>` : ''}
         </div>
         <div class="t-doc">
             <div class="tipo">${esc(doc.tipo)}</div>
@@ -2463,9 +2911,11 @@ function htmlTicketCarta(doc) {
                 <div>
                     <div class="brand-name">${esc(cfg.nombre)}</div>
                     <div class="brand-meta">
+                        ${cfg.propietario ? `<div>${esc(cfg.propietario)}</div>` : ''}
                         ${cfg.direccion ? `<div>${esc(cfg.direccion)}</div>` : ''}
-                        ${cfg.telefono ? `<div>Tel: ${esc(cfg.telefono)}</div>` : ''}
+                        ${cfg.ci ? `<div>CI: ${esc(cfg.ci)}</div>` : ''}
                         ${cfg.nit ? `<div>NIT: ${esc(cfg.nit)}</div>` : ''}
+                        ${cfg.telefono ? `<div>Tel: ${esc(cfg.telefono)}</div>` : ''}
                     </div>
                 </div>
             </div>
@@ -2510,25 +2960,34 @@ function reimprimirProforma(id) {
     const pf = proformas.find(p => p.id === id); if (pf) imprimirProforma(pf);
 }
 
+// Los datos del taller ya no tienen formulario en pantalla: se imprimen los que
+// están guardados. En Proformas solo queda el selector de tamaño de impresión.
 function cargarDatosTaller() {
-    $('cfgNombre').value = cfg.nombre || '';
-    $('cfgTelefono').value = cfg.telefono || '';
-    $('cfgDireccion').value = cfg.direccion || '';
-    $('cfgNit').value = cfg.nit || '';
-    $('cfgImpresora').value = cfg.tamanoImpresion === 'carta' ? 'carta' : '80mm';
+    const set = (id, v) => { const el = $(id); if (el) el.value = v; };
+    set('cfgNombre', cfg.nombre || '');
+    set('cfgPropietario', cfg.propietario || '');
+    set('cfgTelefono', cfg.telefono || '');
+    set('cfgDireccion', cfg.direccion || '');
+    set('cfgCi', cfg.ci || '');
+    set('cfgNit', cfg.nit || '');
+    set('cfgImpresora', cfg.tamanoImpresion === 'carta' ? 'carta' : '80mm');
 }
 
 function guardarDatosTaller() {
     if (soloAdmin()) return;
-    cfg.nombre = $('cfgNombre').value.trim() || 'Taller de Motos';
-    cfg.telefono = $('cfgTelefono').value.trim();
-    cfg.direccion = $('cfgDireccion').value.trim();
-    cfg.nit = $('cfgNit').value.trim();
-    cfg.tamanoImpresion = $('cfgImpresora').value === 'carta' ? 'carta' : '80mm';
+    const val = id => { const el = $(id); return el ? String(el.value || '').trim() : ''; };
+    const nombre = val('cfgNombre');
+    if (nombre) cfg.nombre = nombre;
+    if ($('cfgPropietario')) cfg.propietario = val('cfgPropietario');
+    if ($('cfgTelefono')) cfg.telefono = val('cfgTelefono');
+    if ($('cfgDireccion')) cfg.direccion = val('cfgDireccion');
+    if ($('cfgCi')) cfg.ci = val('cfgCi');
+    if ($('cfgNit')) cfg.nit = val('cfgNit');
+    if ($('cfgImpresora')) cfg.tamanoImpresion = val('cfgImpresora') === 'carta' ? 'carta' : '80mm';
     persistir();
     const brandNombre = $('brandNombre');
-    if (brandNombre) brandNombre.textContent = cfg.nombre;
-    toast('success', 'Datos del taller guardados');
+    if (brandNombre && cfg.nombre) brandNombre.textContent = cfg.nombre;
+    toast('success', $('cfgNombre') ? 'Datos del taller guardados' : 'Tamaño de impresión guardado');
 }
 
 // ---------- Respaldo completo (JSON) ----------
@@ -2551,14 +3010,14 @@ function aplicarRol() {
 
 // ---------- Usuarios (Neon Auth) ----------
 async function cargarUsuarios() {
-    const cont = $('listaUsuarios');
-    if (!cont) return;
+    const cont = $('listaUsuarios');   // la sección de usuarios ya no está en pantalla
     try {
         const r = await fetch('api/usuarios', { cache: 'no-store', headers: await encabezadosAuth() });
-        if (!r.ok) { cont.innerHTML = '<span class="hint">No se pudieron cargar los usuarios.</span>'; return; }
+        if (!r.ok) { if (cont) cont.innerHTML = '<span class="hint">No se pudieron cargar los usuarios.</span>'; return; }
         const d = await r.json();
         rolActual = d.rolActual === 'empleado' ? 'empleado' : 'admin';
         aplicarRol();
+        if (!cont) return;
         const lista = d.usuarios || [];
         const editable = rolActual !== 'empleado';
         cont.innerHTML = lista.length
@@ -2567,7 +3026,7 @@ async function cargarUsuarios() {
                 : `<em>${esc(u.rol)}</em>`}${u.sesiones ? `<small>${u.sesiones} sesión(es)</small>` : ''}</div>`).join('')
             : '<span class="hint">Todav\u00eda no hay usuarios.</span>';
     } catch {
-        cont.innerHTML = '<span class="hint">Sin conexión.</span>';
+        if (cont) cont.innerHTML = '<span class="hint">Sin conexión.</span>';
     }
 }
 

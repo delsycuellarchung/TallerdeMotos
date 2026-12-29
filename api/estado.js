@@ -31,7 +31,7 @@ const bool = v => v === true || v === 'true' || v === 1 || v === '1';
 async function leerEstado() {
     const q = sql();
     const [cfg, productos, servicios, trabajadores, proformas, items, ventas, trabajos, gastos, historial] = await Promise.all([
-        q`SELECT nombre, telefono, direccion, nit, tamano_impresion, proforma_n, version FROM configuracion_taller WHERE id = 1`,
+        q`SELECT nombre, propietario, telefono, direccion, ci, nit, tamano_impresion, proforma_n, version FROM configuracion_taller WHERE id = 1`,
         q`SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto FROM productos ORDER BY creado_en`,
         q`SELECT id, nombre, precio FROM servicios ORDER BY creado_en`,
         q`SELECT id, nombre FROM trabajadores ORDER BY nombre`,
@@ -64,8 +64,10 @@ async function leerEstado() {
     return {
         cfg: {
             nombre: c.nombre || 'Taller de Motos',
+            propietario: c.propietario || '',
             telefono: c.telefono || '',
             direccion: c.direccion || '',
+            ci: c.ci || '',
             nit: c.nit || '',
             tamanoImpresion: c.tamano_impresion === 'carta' ? 'carta' : '80mm',
             proformaN: num(c.proforma_n)
@@ -313,8 +315,10 @@ function preparar(datos) {
         productos, servicios, trabajadores, pfRows, itemRows, ventaRows, trabajoRows, gastoRows, historialRows,
         cfg: {
             nombre: texto(cfg.nombre).trim() || 'Taller de Motos',
+            propietario: texto(cfg.propietario).trim(),
             telefono: texto(cfg.telefono).trim(),
             direccion: texto(cfg.direccion).trim(),
+            ci: texto(cfg.ci).trim(),
             nit: texto(cfg.nit).trim(),
             tamano: cfg.tamanoImpresion === 'carta' ? 'carta' : '80mm',
             proforma_n: Math.max(0, Math.round(num(cfg.proformaN)))
@@ -398,7 +402,11 @@ async function guardarEstado(datos) {
            FROM jsonb_to_recordset(${J(d.historialRows)}::jsonb) AS x(id text, fecha timestamptz, tipo text, detalle text, monto numeric)`,
 
         tx`UPDATE configuracion_taller
-           SET nombre = ${d.cfg.nombre}, telefono = ${d.cfg.telefono}, direccion = ${d.cfg.direccion}, nit = ${d.cfg.nit},
+           SET nombre = ${d.cfg.nombre}, telefono = ${d.cfg.telefono},
+               direccion = ${d.cfg.direccion}, nit = ${d.cfg.nit},
+               -- Si un dispositivo con la versión vieja guarda sin estos campos, no se borran.
+               propietario = COALESCE(NULLIF(${d.cfg.propietario}, ''), propietario),
+               ci = COALESCE(NULLIF(${d.cfg.ci}, ''), ci),
                tamano_impresion = ${d.cfg.tamano}, proforma_n = ${d.cfg.proforma_n}, version = version + 1,
                actualizado_en = now()
            WHERE id = 1 RETURNING version`
@@ -412,6 +420,12 @@ module.exports = async function handler(req, res) {
     if (!usuario) return;
     if (req.method === 'GET') {
         try {
+            // ?meta=1 devuelve solo la versión (consulta liviana para ver si otro usuario guardó).
+            if (/[?&]meta=1/.test(String(req.url || ''))) {
+                const q = sql();
+                const filas = await q`SELECT version FROM configuracion_taller WHERE id = 1`;
+                return enviar(res, 200, { version: num(filas[0] && filas[0].version) });
+            }
             return enviar(res, 200, await leerEstado());
         } catch (e) {
             return enviar(res, 500, { error: 'No se pudo leer la base de datos.' });

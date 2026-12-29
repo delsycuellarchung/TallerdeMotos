@@ -122,6 +122,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null) {
             actualizarUsuarioEncabezado, leerUsuarioSesion, cerrarSesionApp,
             renderInventario, renderTrabajadores, agregarTrabajador, cambiarFiltroTrabajador,
             agregarProductoACarrito, registrarVentaCarrito, totalesCarritoVenta,
+            irA, capturarEscaneoGlobal,
             agregarItemManualACarrito, procesarVentaManual, calcTotalVenta, alCambiarItemVenta,
             procesarCodigo,
             agregarProductoAProforma, convertirProformaAVenta, anularVenta, anularProforma,
@@ -142,6 +143,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null) {
         storage,
         sessionStorage,
         window: sandbox.window,
+        document: sandbox.document,
         elements,
         prints,
         swalCalls,
@@ -798,6 +800,66 @@ function leerZip(buf) {
         assert.equal(t.lineasVenta.length, 0);
     });
 
+    await test('escáner: el lector físico agrega el producto aunque el foco no esté en el campo', async () => {
+        const { t } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'TM1234567890', foto: '' };
+        t.inventario.push(a);
+        t.irA('ventas');
+
+        // El lector USB "teclea" el código y cierra con Enter, sin foco en el input.
+        'TM1234567890'.split('').forEach(k => t.capturarEscaneoGlobal({ key: k }));
+        t.capturarEscaneoGlobal({ key: 'Enter' });
+        await tick();
+
+        assert.equal(t.lineasVenta.length, 1, 'el producto escaneado entra al carrito');
+        assert.equal(t.lineasVenta[0].itemId, 'PROD-A');
+        assert.equal(t.lineasVenta[0].cantidad, 1);
+
+        // Un código inexistente no debe agregar nada al carrito.
+        'NOEXISTE1'.split('').forEach(k => t.capturarEscaneoGlobal({ key: k }));
+        t.capturarEscaneoGlobal({ key: 'Enter' });
+        await tick();
+        assert.equal(t.lineasVenta.length, 1);
+    });
+
+    await test('escáner: el producto entra aunque el cursor esté en cliente, cantidad o descuento', async () => {
+        const { t, document: doc } = boot();
+        const a = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 4, precioCompra: 10, precioVenta: 15, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'TM9999999999', foto: '' };
+        t.inventario.push(a);
+        t.irA('ventas');
+
+        // El cursor quedó en el campo Cliente y el lector escribe el código ahí.
+        const cliente = doc.getElementById('carritoCliente');
+        cliente.value = '';
+        doc.activeElement = cliente;
+        'TM9999999999'.split('').forEach(k => t.capturarEscaneoGlobal({ key: k }));
+        t.capturarEscaneoGlobal({ key: 'Enter' });
+        await tick();
+        assert.equal(t.lineasVenta.length, 1, 'el producto escaneado entra al carrito con el foco en Cliente');
+        assert.equal(cliente.value, '', 'el código no queda pegado en el campo Cliente');
+
+        // Escrito a mano (lento) y con Enter: no es un escaneo, el campo queda como está.
+        cliente.value = '';
+        doc.activeElement = cliente;
+        'Juan'.split('').forEach(k => { cliente.value += k; t.capturarEscaneoGlobal({ key: k }); });
+        t.capturarEscaneoGlobal({ key: 'Enter' });
+        await tick();
+        assert.equal(t.lineasVenta.length, 1, 'lo escrito a mano no se toma como escaneo');
+        assert.equal(cliente.value, 'Juan', 'el nombre del cliente se conserva');
+    });
+
+    await test('escáner: un producto sin stock igual entra a la lista de venta', async () => {
+        const { t } = boot();
+        const a = { id: 'PROD-C', nombre: 'Agotado', cantidadActual: 0, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'TM7777777777', foto: '' };
+        t.inventario.push(a);
+        t.irA('ventas');
+
+        await t.procesarCodigo('TM7777777777');
+        await tick();
+        assert.equal(t.lineasVenta.length, 1, 'el producto agotado se agrega al carrito');
+        assert.equal(t.lineasVenta[0].itemId, 'PROD-C');
+    });
+
     await test('impresión: la nota del carrito incluye todas las líneas vendidas', async () => {
         const { t, prints } = boot();
         const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
@@ -809,6 +871,19 @@ function leerZip(buf) {
         await t.imprimirNotaVenta(t.ventas[0].id);
         assert.match(prints[0], /Bujía/);
         assert.match(prints[0], /Aceite/);
+    });
+
+    await test('impresión: la nota lleva los datos del taller (propietario, dirección, CI y NIT)', async () => {
+        const { t, prints } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        t.inventario.push(a);
+        t.agregarProductoACarrito(a);
+        await t.registrarVentaCarrito();
+        await t.imprimirNotaVenta(t.ventas[0].id);
+        assert.match(prints[0], /Fabio Pinto Talamas/);
+        assert.match(prints[0], /23 de Diciembre/);
+        assert.match(prints[0], /8985629/);
+        assert.match(prints[0], /8085629015/);
     });
 
     await test('proforma: escanear el mismo producto suma cantidad en una sola línea', () => {

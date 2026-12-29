@@ -6,7 +6,7 @@
     <title>Taller de Motos Favio</title>
     <link rel="icon" href="../favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32x32.png">
-    <link rel="stylesheet" href="login.css?v=2">
+    <link rel="stylesheet" href="login.css?v=3">
 </head>
 <body>
 
@@ -29,6 +29,23 @@
 <main class="login-page">
     <div class="login-shell">
         <div class="form-inner">
+
+            <!-- ============ VERIFICANDO SESIÓN ============ -->
+            <section class="auth-view" id="vistaCargando">
+                <header class="auth-header">
+                    <div class="logo-box">
+                        <img src="../assets/logo-favio.png" alt="Taller de Motos Favio" width="1251" height="429">
+                    </div>
+                    <div class="auth-header-text">
+                        <h1 class="auth-title">Verificando sesión…</h1>
+                        <p class="auth-subtitle">Estamos revisando si este dispositivo ya tiene una sesión iniciada.</p>
+                    </div>
+                </header>
+                <div class="feedback" role="status">
+                    <svg class="msym feedback-icon" aria-hidden="true"><use href="#i-info"/></svg>
+                    <span class="feedback-text">Un momento, por favor.</span>
+                </div>
+            </section>
 
             <!-- ============ ACCESO INICIAL ============ -->
             <section class="auth-view" id="vistaRegistro" hidden>
@@ -95,6 +112,12 @@
                         <span>Crear administrador</span>
                     </button>
                 </form>
+
+                <p class="auth-subtitle" id="regRestantes"></p>
+
+                <div class="form-options" id="regVolverWrap" hidden>
+                    <button type="button" class="link-primary" id="btnVolverLoginRegistro">Volver al inicio de sesión</button>
+                </div>
 
                 <footer class="card-footer">
                     <svg class="msym footer-icon" aria-hidden="true"><use href="#i-verified"/></svg>
@@ -166,6 +189,10 @@
                         <span>Ingresar al sistema</span>
                     </button>
                 </form>
+
+                <div class="form-options" id="crearAdminWrap" hidden>
+                    <button type="button" class="link-primary" id="btnIrRegistro">¿No tenés cuenta? Crear administrador</button>
+                </div>
 
                 <footer class="card-footer">
                     <svg class="msym footer-icon" aria-hidden="true"><use href="#i-verified"/></svg>
@@ -276,6 +303,6 @@
 
 <script src="../vendor/neon-auth.bundle.js"></script>
 <script src="auth-config.js?v=1"></script>
-<script src="login.js?v=6"></script>
+<script src="login.js?v=9"></script>
 </body>
 </html>

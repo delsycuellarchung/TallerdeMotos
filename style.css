@@ -577,6 +577,10 @@ body {
 
 /* ================= VENTAS / TOTALES ================= */
 #reader { width: 100%; border-radius: 10px; overflow: hidden; margin: 14px 0 10px; }
+.scan-estado { margin-top: 10px; font-size: 13px; color: #6b7a90; background: #f4f7fa; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 12px; word-break: break-word; }
+.scan-estado.ok { color: #14663f; background: #e8f7ef; border-color: #bfe6d2; font-weight: 600; }
+.scan-estado.warn { color: #7a5200; background: #fdf5e3; border-color: #f0ddb0; font-weight: 600; }
+.scan-estado.err { color: #8c1c1c; background: #fdecec; border-color: #f3c9c9; font-weight: 600; }
 #reader:empty { display: none; }
 .total-line { display: flex; justify-content: space-between; align-items: center; background: var(--brass-soft); padding: 12px 16px; border-radius: 9px; margin-bottom: 14px; }
 .total-line span { color: #6b5420; font-weight: 500; }
@@ -925,6 +929,14 @@ body {
 #cardProducto .field { min-width: 0; }
 #cardProducto .field input, #cardProducto .field select { margin-bottom: 0; }
 #cardProducto .field .btn-fit { margin-bottom: 0; }
+/* Código de barras: el campo y sus botones (Escanear / Generar) quedan parejos */
+#cardProducto .field .inline { align-items: stretch; }
+#cardProducto .field .inline > input { height: 48px; }
+#cardProducto .field .inline > .btn,
+#cardProducto .field .inline > .btn-primary {
+    height: 48px; width: auto; margin: 0; padding: 0 16px; font-size: 14.5px; box-shadow: none;
+}
+#cardProducto .field .inline > .btn-primary:hover { transform: none; filter: brightness(1.06); }
 #cardProducto .fsec .margin-hint { margin: 14px 0 0; }
 
 /* Acciones como pie del formulario */
@@ -951,6 +963,16 @@ body {
     #cardProducto .form-actions .btn { width: 100%; }
     #cardServicio .svc-grid { grid-template-columns: 1fr; }
     #cardServicio .svc-grid .btn { width: 100%; }
+
+    /* Código de barras: el campo ocupa toda la fila y los botones van abajo, parejos */
+    #cardProducto .field .inline { flex-wrap: wrap; align-items: stretch; gap: 8px; }
+    #cardProducto .field .inline > input { flex: 1 0 100%; width: 100%; min-width: 0; }
+    #cardProducto .field .inline > .btn {
+        flex: 1 1 0; width: auto; min-width: 0; margin: 0; padding: 12px 10px;
+        font-size: 14.5px; height: 48px;
+    }
+    #cardProducto .field .inline > .btn-primary { margin-top: 0; padding: 12px 10px; font-size: 14.5px; }
+    #cardProducto .field .inline > .btn .ic { width: 16px; height: 16px; }
 }
 
 /* ================= TRABAJOS DE EMPLEADOS ================= */
@@ -1144,6 +1166,7 @@ body {
     .btn { min-height: 44px; }
     .btn-sm { min-height: 38px; }
     .btn-group { flex-wrap: wrap; }
+    .btn-group .btn { flex: 1 1 100%; }
     .filters { flex-wrap: wrap; }
     .card { padding: 16px; }
     #cardCatalogo .tabs { overflow-x: auto; gap: 16px; scrollbar-width: none; }

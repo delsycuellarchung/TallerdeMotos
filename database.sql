@@ -17,8 +17,10 @@ BEGIN;
 CREATE TABLE configuracion_taller (
     id                SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
     nombre            TEXT NOT NULL DEFAULT 'Taller de Motos',
+    propietario       TEXT NOT NULL DEFAULT '',
     telefono          TEXT NOT NULL DEFAULT '',
     direccion         TEXT NOT NULL DEFAULT '',
+    ci                TEXT NOT NULL DEFAULT '',
     nit               TEXT NOT NULL DEFAULT '',
     tamano_impresion  TEXT NOT NULL DEFAULT '80mm' CHECK (tamano_impresion IN ('80mm', 'carta')),
     actualizado_en    TIMESTAMPTZ NOT NULL DEFAULT now()

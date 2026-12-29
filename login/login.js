@@ -10,6 +10,9 @@
 
     const DOMINIO_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     const KEY_EMAIL = 'tm_login_email_v1';
+    // Mientras haya menos de esta cantidad de cuentas, el login ofrece "Crear administrador".
+    const MAX_CUENTAS = 5;
+    let totalCuentas = null;
 
     const $ = id => document.getElementById(id);
     let cliente = null;
@@ -35,6 +38,7 @@
     }
 
     const vistas = {
+        cargando: $('vistaCargando'),
         registro: $('vistaRegistro'),
         login: $('vistaLogin'),
         sesion: $('vistaSesion'),
@@ -181,6 +185,20 @@
         mostrarToast('Sesión iniciada');
     }
 
+    // Muestra u oculta el acceso a "Crear administrador" según cuántas cuentas hay.
+    // Si no se pudo contar las cuentas (totalCuentas === null) se deja la opción
+    // visible: nunca se le cierra la puerta a quien todavía no tiene cuenta.
+    function pintarAccesoRegistro() {
+        const puedeCrear = totalCuentas === null || totalCuentas < MAX_CUENTAS;
+        if ($('crearAdminWrap')) $('crearAdminWrap').hidden = !puedeCrear;
+        if ($('regVolverWrap')) $('regVolverWrap').hidden = !(totalCuentas && totalCuentas > 0);
+        if ($('regRestantes')) {
+            $('regRestantes').textContent = totalCuentas === null
+                ? ''
+                : 'Cuentas creadas: ' + totalCuentas + ' de ' + MAX_CUENTAS + '.';
+        }
+    }
+
     // ---------- Crear administrador (primer uso) ----------
     function falloRegistro(mensaje) {
         mostrarError($('regError'), mensaje);
@@ -190,6 +208,15 @@
     $('formRegistro').addEventListener('submit', async evento => {
         evento.preventDefault();
         ocultarMensaje($('regError'));
+        // Si el conteo inicial no se pudo hacer, se reintenta antes de crear la cuenta.
+        if (totalCuentas === null) {
+            totalCuentas = await hayCuentas();
+            pintarAccesoRegistro();
+        }
+        if (totalCuentas !== null && totalCuentas >= MAX_CUENTAS) {
+            falloRegistro('Ya se alcanzó el máximo de cuentas permitido desde esta pantalla (' + MAX_CUENTAS + ').');
+            return;
+        }
 
         const nombre = $('regNombre') ? $('regNombre').value.trim() : '';
         const email = $('regUsuario').value.trim();
@@ -211,17 +238,21 @@
             const { error } = await cliente.signUp.email({ email, password: clave, name: nombre });
             if (error) { falloRegistro(mensajeDeError(error)); return; }
 
-            // Si el registro no abre sesión automáticamente, iniciamos sesión.
-            let sesion = await cliente.getSession();
-            if (!sesion.data || !sesion.data.user) {
-                const r = await cliente.signIn.email({ email, password: clave, rememberMe: true });
-                if (r.error) { falloRegistro(mensajeDeError(r.error)); return; }
-                sesion = await cliente.getSession();
-            }
-
             $('formRegistro').reset();
+            totalCuentas = (totalCuentas || 0) + 1;
+            pintarAccesoRegistro();
+
+            // La cuenta ya quedó creada: siempre se pasa al inicio de sesión.
+            // (Nunca se entra directo al sistema desde esta pantalla.)
+            try { await cliente.signOut(); } catch { /* sin sesión que cerrar */ }
+            prepararLogin(email);
+            mostrarVista('login');
+            const quedan = Math.max(0, MAX_CUENTAS - totalCuentas);
+            ponerTexto($('loginOk'), quedan > 0
+                ? 'Cuenta creada correctamente. Ya podés iniciar sesión.'
+                : 'Cuenta creada correctamente. Se alcanzó el máximo de ' + MAX_CUENTAS + ' cuentas: solo queda iniciar sesión.');
+            if ($('loginOk')) $('loginOk').hidden = false;
             mostrarToast('Cuenta creada correctamente');
-            if (!redirigirAlSistema()) abrirSesion(sesion.data && sesion.data.user);
         } catch (e) {
             falloRegistro(mensajeDeError(e));
         } finally {
@@ -229,6 +260,22 @@
             btn.innerHTML = contenidoOriginal;
         }
     });
+
+    // ---------- Ir a "Crear administrador" desde el login ----------
+    if ($('btnIrRegistro')) {
+        $('btnIrRegistro').addEventListener('click', () => {
+            ocultarMensaje($('regError'));
+            if ($('formRegistro')) $('formRegistro').reset();
+            pintarAccesoRegistro();
+            mostrarVista('registro');
+        });
+    }
+    if ($('btnVolverLoginRegistro')) {
+        $('btnVolverLoginRegistro').addEventListener('click', () => {
+            prepararLogin(leerEmail());
+            mostrarVista('login');
+        });
+    }
 
     // ---------- Iniciar sesión ----------
     function falloLogin(mensaje) {
@@ -393,36 +440,88 @@
     });
 
     // ---------- Arranque ----------
+    const ESPERA_MAX = 12000;
+
+    // Ninguna petición puede dejar la pantalla colgada.
+    function conLimite(promesa, ms = ESPERA_MAX) {
+        return Promise.race([
+            Promise.resolve(promesa),
+            new Promise((_, rechazar) => setTimeout(() => rechazar(new Error('tiempo de espera agotado')), ms))
+        ]);
+    }
+
+    // Cantidad de cuentas existentes, o null si no se pudo verificar.
+    async function hayCuentas(intento = 0) {
+        try {
+            const r = await conLimite(fetch('../api/auth/estado', { cache: 'no-store' }), 8000);
+            if (!r.ok) throw new Error('respuesta ' + r.status);
+            const d = await r.json();
+            if (typeof d.total === 'number') return d.total;
+            if (typeof d.hayUsuarios === 'boolean') return d.hayUsuarios ? 1 : 0;
+            throw new Error('respuesta inesperada');
+        } catch {
+            if (intento < 1) {
+                await new Promise(r => setTimeout(r, 600));
+                return hayCuentas(intento + 1);
+            }
+            return null;
+        }
+    }
+
     (async function init() {
+        // Mientras se verifica la sesión no se muestra ni el login ni el registro:
+        // así nadie ve "Iniciar sesión" cuando en realidad no hay ninguna cuenta.
+        mostrarVista('cargando');
         let cerradoForzado = false;
         try {
             cerradoForzado = /[?&](?:cerrado|logout)=1/.test(window.location.search || '');
         } catch { /* sin ubicación */ }
 
+        // La consulta de cuentas va en paralelo con la sesión (más rápido).
+        const consultaCuentas = hayCuentas();
+
+        let authListo = true;
         try {
             await configurarAuth();
-            if (cerradoForzado) { try { await cliente.signOut(); } catch { /* sin conexión */ } }
+        } catch { /* sin conexión con Neon Auth */ authListo = false; }
 
-            const { data } = await cliente.getSession();
-            const usuario = data && data.user;
-            if (usuario && !cerradoForzado) {
-                if (redirigirAlSistema()) return;
-                abrirSesion(usuario);
-                return;
-            }
-
-            let hayUsuarios = true;
+        if (authListo) {
             try {
-                const r = await fetch('../api/auth/estado', { cache: 'no-store' });
-                if (r.ok) hayUsuarios = !!(await r.json()).hayUsuarios;
-            } catch { /* si falla, asumimos que ya hay cuentas */ }
-
-            if (!hayUsuarios) { mostrarVista('registro'); return; }
-            prepararLogin(leerEmail());
-            mostrarVista('login');
-        } catch (e) {
-            mostrarVista('login');
-            mostrarError($('loginError'), mensajeDeError(e));
+                if (cerradoForzado) { try { await cliente.signOut(); } catch { /* sin conexión */ } }
+                const sesion = await conLimite(cliente.getSession());
+                const usuario = sesion && sesion.data && sesion.data.user;
+                if (usuario && !cerradoForzado) {
+                    if (redirigirAlSistema()) return;
+                    abrirSesion(usuario);
+                    return;
+                }
+            } catch { /* seguimos: mostramos el inicio de sesión */ }
         }
-    })();
+
+        totalCuentas = await consultaCuentas;
+
+        // Sistema nuevo (sin ninguna cuenta): primero se crea el administrador.
+        if (totalCuentas === 0) {
+            pintarAccesoRegistro();
+            mostrarVista('registro');
+            if (!authListo) falloRegistro('No se pudo conectar con el servicio de inicio de sesión. Revisá tu conexión y recargá la página.');
+            return;
+        }
+
+        prepararLogin(leerEmail());
+        pintarAccesoRegistro();
+        mostrarVista('login');
+
+        if (!authListo) {
+            mostrarError($('loginError'), 'No se pudo conectar con el servicio de inicio de sesión. Revisá tu conexión y recargá la página.');
+        } else if (totalCuentas === null) {
+            mostrarError($('loginError'), 'No se pudo verificar si el sistema ya tiene cuentas. Si todavía no tenés cuenta, usá "Crear administrador" o recargá la página.');
+        }
+    })().catch(() => {
+        // Ningún problema de red o de permisos puede dejar la pantalla en "Verificando sesión…".
+        pintarAccesoRegistro();
+        prepararLogin(leerEmail());
+        mostrarVista('login');
+        mostrarError($('loginError'), 'No se pudo verificar la sesión. Revisá tu conexión y recargá la página.');
+    });
 })();
