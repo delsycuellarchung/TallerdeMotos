@@ -226,4 +226,45 @@ CREATE TRIGGER trg_usuarios_actualizado
 BEFORE UPDATE ON usuarios
 FOR EACH ROW EXECUTE FUNCTION set_actualizado_en();
 
+
+-- ------------------------------------------------------------
+-- Campos nuevos: diseño de proforma y registro de productos
+-- (solo agregan; no borran ni pisan datos existentes)
+-- ------------------------------------------------------------
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS marca TEXT NOT NULL DEFAULT '';
+ALTER TABLE productos ADD COLUMN IF NOT EXISTS codigo_interno TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_productos_codigo_interno ON productos (lower(codigo_interno)) WHERE codigo_interno <> '';
+
+ALTER TABLE proforma_items ADD COLUMN IF NOT EXISTS codigo TEXT NOT NULL DEFAULT '';
+ALTER TABLE proforma_items ADD COLUMN IF NOT EXISTS marca TEXT NOT NULL DEFAULT '';
+
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS cliente_id TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS cliente_direccion TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS cliente_ciudad TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS cliente_telefono TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS cliente_atn TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS cliente_nit TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS cliente_zona TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS cliente_email TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS vendedor TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS vendedor_cel TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS vendedor_email TEXT NOT NULL DEFAULT '';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS moneda TEXT NOT NULL DEFAULT 'BOLIVIANOS';
+ALTER TABLE proformas ADD COLUMN IF NOT EXISTS usuario TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE IF NOT EXISTS clientes (
+    id              TEXT PRIMARY KEY DEFAULT ('CLI-' || gen_random_uuid()::text),
+    nombre          TEXT NOT NULL,
+    direccion       TEXT NOT NULL DEFAULT '',
+    ciudad          TEXT NOT NULL DEFAULT '',
+    telefono        TEXT NOT NULL DEFAULT '',
+    atn             TEXT NOT NULL DEFAULT '',
+    nit             TEXT NOT NULL DEFAULT '',
+    zona            TEXT NOT NULL DEFAULT '',
+    email           TEXT NOT NULL DEFAULT '',
+    creado_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actualizado_en  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clientes_nombre ON clientes (lower(nombre));
+
 COMMIT;

@@ -10,3 +10,4 @@ auth-config.js
 .codegraph/
 .atl/
 .agents/
+backups/

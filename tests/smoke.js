@@ -607,16 +607,20 @@ function leerZip(buf) {
         assert.equal(prints.length, 0);
     });
 
-    await test('impresión: la proforma también pregunta el formato', async () => {
-        const { t, prints, swalCalls } = boot({}, {}, opts => (opts && opts.showDenyButton ? { isDenied: true } : { isConfirmed: true }));
+    await test('impresión: la proforma sale en hoja carta con su diseño', async () => {
+        const { t, prints } = boot();
         const pf = {
             id: 'PF-1', numero: 'PF-0001', fecha: new Date().toISOString(), validez: 7,
-            cliente: 'Ana', contacto: '', obs: '', items: [{ id: 'PROD-A', nombre: 'Bujía', unidad: 'u.', cantidad: 2, precio: 25, descuentoMonto: 0 }],
+            cliente: 'Ana', contacto: '', obs: '', items: [{ id: 'PROD-A', nombre: 'Bujía', unidad: 'u.', cantidad: 2, precio: 25, descuentoMonto: 0, codigo: '7591234567890', marca: 'NGK' }],
             subtotal: 50, descLineas: 0, montoDesc: 0, descuentoPct: 0, descuentoTotal: 0, total: 50
         };
         await t.imprimirProforma(pf);
-        assert.ok(swalCalls.some(c => c.showDenyButton && /proforma/i.test(String(c.title || ''))), 'debe preguntar el formato');
-        assert.match(prints[0], /class="sheet"/);
+        assert.match(prints[0], /size:letter portrait/, 'hoja carta vertical');
+        assert.match(prints[0], /class="title">PROFORMA</, 'titulo PROFORMA');
+        assert.match(prints[0], /N° Cotización/, 'recuadro de cotizacion');
+        assert.match(prints[0], /BOLIVIANOS/, 'moneda');
+        assert.match(prints[0], /NGK/, 'marca del producto');
+        assert.match(prints[0], /Importe/, 'columna importe');
     });
 
     await test('respaldo: rechaza JSON inválido sin borrar datos', async () => {
@@ -980,22 +984,22 @@ function leerZip(buf) {
 
         assert.ok(modalAbierto(), 'debe abrir la vista previa');
         const html = elements.get('previewFrame').srcdoc;
-        assert.match(html, /class="ticket"/);
+        assert.match(html, /class="sheet"/);
         assert.match(html, /Juan Pérez/);
         assert.match(html, /Bujía/);
         assert.match(html, /PF-0001/);
         assert.match(html, /Entrega en 3 días/);
-        assert.match(html, /Válido por 5 día\(s\)/);
-        assert.match(html, /Bs 16[.,]00/); // 2 × 8
+        assert.match(html, /16[.,]00/); // 2 × 8
         assert.equal(t.proformas.length, 0, 'la vista previa no emite la proforma');
 
         t.cerrarVistaPrevia();
         assert.equal(modalAbierto(), false);
 
-        // Con impresión en hoja carta usa el diseño de documento.
+        // La proforma siempre se ve en hoja carta con su diseño.
         t.cfg.tamanoImpresion = 'carta';
         t.vistaPreviaProforma();
         assert.match(elements.get('previewFrame').srcdoc, /class="sheet"/);
+        t.cerrarVistaPrevia();
     });
 
     console.log(`\n${passed} prueba(s) de humo pasaron.`);

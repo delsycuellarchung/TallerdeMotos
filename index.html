@@ -287,6 +287,16 @@
                                             <button type="button" class="btn btn-primary btn-block" id="btnImprimirCodigo" style="display:none" onclick="imprimirEtiquetaForm()"><svg class="ic"><use href="#i-printer"/></svg>Imprimir etiqueta</button>
                                         </div>
                                     </div>
+                                    <div class="frow two" style="margin-top:14px">
+                                        <div class="field">
+                                            <label class="lbl">Marca</label>
+                                            <input type="text" id="marcaRepuesto" placeholder="Ej: NGK, Bosch, Yamaha">
+                                        </div>
+                                        <div class="field">
+                                            <label class="lbl">Código interno (opcional)</label>
+                                            <input type="text" id="codigoInternoRepuesto" placeholder="Ej: REP-001">
+                                        </div>
+                                    </div>
                                 </section>
 
                                 <section class="fsec">
@@ -299,10 +309,15 @@
                                         <div class="field">
                                             <label class="lbl">Unidad</label>
                                             <select id="unidadRepuesto">
+                                                <option value="PZA">Pieza (PZA)</option>
+                                                <option value="JGO">Juego (JGO)</option>
+                                                <option value="PAR">Par (PAR)</option>
+                                                <option value="CAJA">Caja (CAJA)</option>
                                                 <option value="u.">Unidades (u.)</option>
                                                 <option value="Litros">Litros (L)</option>
                                                 <option value="ml">Mililitros (ml)</option>
                                                 <option value="gramos">Gramos (g)</option>
+                                                <option value="METRO">Metro (M)</option>
                                             </select>
                                         </div>
                                         <div class="field">
@@ -612,16 +627,54 @@
                 <div class="col">
                     <div class="card">
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-file"/></svg></span>Nueva proforma</h3></div>
-                        <div class="inline">
-                            <div class="grow">
+                        <datalist id="listaClientes"></datalist>
+                        <div class="pf-cliente">
+                            <div class="field">
                                 <label class="lbl">Cliente</label>
-                                <input type="text" id="pfCliente" placeholder="Nombre o razón social">
+                                <input type="text" id="pfCliente" list="listaClientes" placeholder="Nombre o razón social" oninput="alEscribirClienteProforma()">
                             </div>
-                            <div class="grow">
-                                <label class="lbl">Teléfono o NIT</label>
-                                <input type="text" id="pfContacto" placeholder="Contacto">
+                            <div class="field">
+                                <label class="lbl">Dirección</label>
+                                <input type="text" id="pfDireccion" placeholder="Dirección">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">Ciudad</label>
+                                <input type="text" id="pfCiudad" placeholder="Ciudad">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">Teléfono</label>
+                                <input type="text" id="pfTelefono" placeholder="Teléfono">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">ATN</label>
+                                <input type="text" id="pfAtn" placeholder="Atención a">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">NIT</label>
+                                <input type="text" id="pfNit" placeholder="NIT">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">Zona</label>
+                                <input type="text" id="pfZona" placeholder="Zona">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">Email</label>
+                                <input type="text" id="pfEmail" placeholder="Email">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">Vendedor</label>
+                                <input type="text" id="pfVendedor" placeholder="Vendedor">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">Cel. vendedor</label>
+                                <input type="text" id="pfVendedorCel" placeholder="Celular">
+                            </div>
+                            <div class="field">
+                                <label class="lbl">Email vendedor</label>
+                                <input type="text" id="pfVendedorEmail" placeholder="Email">
                             </div>
                         </div>
+                        <input type="hidden" id="pfContacto">
 
                         <div class="divider"></div>
                         <label class="lbl">Agregar producto o servicio</label>

@@ -20,6 +20,7 @@ const K = {
     trabajadores: 'trabajadoresMotos',
     hist: 'historialMotosV2',
     prof: 'proformasMotos',
+    cli: 'clientesMotos',
     cfg: 'configMotos'
 };
 const DEFAULT_CFG = { nombre: 'Taller de Motos Favio', propietario: '', direccion: '', telefono: '', ci: '', nit: '', proformaN: 0, tamanoImpresion: '80mm' };
@@ -129,6 +130,7 @@ function cargarEstado() {
         trabajadores: load(K.trabajadores, []),
         historial: load(K.hist, []),
         proformas: load(K.prof, []),
+        clientes: load(K.cli, []),
         cfg: load(K.cfg, {})
     };
 }
@@ -143,6 +145,7 @@ let trabajos = comoArray(estadoInicial.trabajos);
 let trabajadores = normalizarTrabajadores(estadoInicial.trabajadores);
 let historial = comoArray(estadoInicial.historial);
 let proformas = comoArray(estadoInicial.proformas);
+let clientes = comoArray(estadoInicial.clientes);
 let cfg = Object.assign({ ...DEFAULT_CFG }, estadoInicial.cfg && typeof estadoInicial.cfg === 'object' ? estadoInicial.cfg : {});
 if (!cfg.direccion && !cfg.ci && !cfg.nit) {
     cfg.nombre = cfg.nombre || CFG_INICIAL.nombre;
@@ -225,6 +228,7 @@ document.addEventListener('DOMContentLoaded', () => {
     actualizarVistaCodigo();
     calcSplitTrabajo();
     // Datos compartidos: al iniciar se traen de la base (Neon).
+    cargarLogoImprenta();
     cargarEstadoNeon().finally(ocultarCargando);
     document.addEventListener('keydown', e => { if (e.key === 'Escape') { cerrarMenu(); cerrarVistaPrevia(); } });
     document.addEventListener('click', e => {
@@ -257,6 +261,7 @@ document.addEventListener('DOMContentLoaded', () => {
             trabajadores = normalizarTrabajadores(db.trabajadores);
             historial = comoArray(db.historial);
             proformas = comoArray(db.proformas);
+            clientes = comoArray(db.clientes);
             cfg = Object.assign({ ...DEFAULT_CFG }, db.cfg && typeof db.cfg === 'object' ? db.cfg : {});
             cargarDatosTaller();
             render();
@@ -382,7 +387,7 @@ function persistir() {
     const ok = save(DB_KEY, {
         version: 2,
         guardadoEn: new Date().toISOString(),
-        inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, cfg
+        inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, clientes, cfg
     });
     programarEnvioNeon();
     return ok;
@@ -399,7 +404,7 @@ var cambiosSinGuardar = false;   // hay un cambio hecho acá que todavía no est
 var reintentosConflicto = 0;
 
 function estadoActual() {
-    return { version: versionRemota, inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, cfg };
+    return { version: versionRemota, inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, clientes, cfg };
 }
 
 // Indicador del encabezado: Guardado / Guardando… / Sin conexión.
@@ -533,7 +538,7 @@ async function cargarEstadoNeon(esConflicto) {
             inventario = normalizarInventario(d.inventario); servicios = comoArray(d.servicios);
             ventas = comoArray(d.ventas); gastos = comoArray(d.gastos); trabajos = comoArray(d.trabajos);
             trabajadores = normalizarTrabajadores(d.trabajadores); historial = comoArray(d.historial);
-            proformas = comoArray(d.proformas);
+            proformas = comoArray(d.proformas); clientes = comoArray(d.clientes);
             cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
             versionRemota = Number(d.version) || 0;
             save(DB_KEY, { version: 2, guardadoEn: new Date().toISOString(), ...estadoActual() });
@@ -557,6 +562,7 @@ async function cargarEstadoNeon(esConflicto) {
         trabajadores = normalizarTrabajadores(d.trabajadores);
         historial = comoArray(d.historial);
         proformas = comoArray(d.proformas);
+        clientes = comoArray(d.clientes);
         cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
         save(DB_KEY, { version: 2, guardadoEn: new Date().toISOString(), ...estadoActual() });
         estadoSincronizado = true;
@@ -730,6 +736,7 @@ function renderUltimosMovimientos(lista) {
 }
 
 function render() {
+    renderListaClientes();
     const brandNombre = $('brandNombre');
     if (brandNombre) brandNombre.textContent = cfg.nombre;
     actualizarUsuarioEncabezado();
@@ -1146,7 +1153,7 @@ function pintarFotoForm() {
 }
 
 function limpiarFormProducto() {
-    ['nombreRepuesto', 'codigoRepuesto', 'cantidadActual', 'precioCompra', 'precioVenta', 'ubicacionRepuesto'].forEach(i => $(i).value = '');
+    ['nombreRepuesto', 'codigoRepuesto', 'cantidadActual', 'precioCompra', 'precioVenta', 'ubicacionRepuesto', 'marcaRepuesto', 'codigoInternoRepuesto'].forEach(i => { if ($(i)) $(i).value = ''; });
     fotoTemp = ''; editandoId = null; codigoEscaneadoValor = ''; terminarPistola();
     pintarFotoForm(); calcMargenForm();
     $('tituloFormProducto').textContent = 'Nuevo producto';
@@ -1164,6 +1171,8 @@ async function agregarRepuesto() {
     const precioCompra = Math.max(0, num($('precioCompra').value));
     const precioVenta = Math.max(0, num($('precioVenta').value));
     const ubicacion = $('ubicacionRepuesto').value.trim() || 'Sin asignar';
+    const marca = ($('marcaRepuesto')?.value || '').trim();
+    const codigoInterno = ($('codigoInternoRepuesto')?.value || '').trim();
     // Si el código vino escaneado del envase se guarda tal cual (es el de fábrica).
     const codigoEscrito = $('codigoRepuesto').value.trim();
     const codigo = codigoEscrito && codigoEscrito === codigoEscaneadoValor ? codigoEscrito : normalizarCodigoEscrito(codigoEscrito);
@@ -1178,13 +1187,16 @@ async function agregarRepuesto() {
     if (codigo && inventario.some(p => p.codigo.toLowerCase() === codigo.toLowerCase() && p.id !== editandoId)) {
         Swal.fire({ icon: 'error', title: 'Código duplicado', text: 'Ya existe otro producto con ese código de barras.' }); return;
     }
+    if (codigoInterno && inventario.some(p => String(p.codigoInterno || '').toLowerCase() === codigoInterno.toLowerCase() && p.id !== editandoId)) {
+        Swal.fire({ icon: 'error', title: 'Código interno duplicado', text: `El código interno ${codigoInterno} ya lo usa otro producto.` }); return;
+    }
 
     // La foto se sube a Object Storage y en el estado queda solo la URL.
     const fotoFinal = await resolverFoto(fotoTemp);
 
     if (editandoId) {
         const p = inventario.find(x => x.id === editandoId);
-        Object.assign(p, { nombre, cantidadActual: cantidad, unidad, categoria, precioCompra, precioVenta, ubicacion, codigo, foto: fotoFinal });
+        Object.assign(p, { nombre, cantidadActual: cantidad, unidad, categoria, precioCompra, precioVenta, ubicacion, codigo, marca, codigoInterno, foto: fotoFinal });
         mov('stock', `Edición de producto "${nombre}" (stock: ${cantidad} ${unidad})`);
         toast('success', 'Producto actualizado');
     } else {
@@ -1196,11 +1208,13 @@ async function agregarRepuesto() {
             if (precioVenta > 0) existente.precioVenta = precioVenta;
             if (ubicacion !== 'Sin asignar') existente.ubicacion = ubicacion;
             if (codigo) existente.codigo = codigo;
+            if (marca) existente.marca = marca;
+            if (codigoInterno) existente.codigoInterno = codigoInterno;
             if (fotoFinal) existente.foto = fotoFinal;
             mov('stock', `Abastecimiento: +${cantidad} ${unidad} a "${existente.nombre}"`, cantidad * existente.precioCompra);
             toast('success', `${existente.nombre}: ${existente.cantidadActual} ${unidad}`);
         } else {
-            const nuevo = { id: uid('PROD'), nombre, cantidadActual: cantidad, unidad, precioCompra, precioVenta, categoria, ubicacion, codigo: codigo || generarCodigo(), foto: fotoFinal };
+            const nuevo = { id: uid('PROD'), nombre, cantidadActual: cantidad, unidad, precioCompra, precioVenta, categoria, ubicacion, codigo: codigo || generarCodigo(), marca, codigoInterno, foto: fotoFinal };
             inventario.push(nuevo);
             mov('stock', `Nuevo producto "${nombre}" · ${cantidad} ${unidad} · ${categoria}`, cantidad * precioCompra);
             toast('success', 'Producto registrado exitosamente', 5000);
@@ -1213,6 +1227,8 @@ function editarProducto(id) {
     const p = inventario.find(x => x.id === id); if (!p) return;
     editandoId = id; fotoTemp = p.foto || ''; codigoEscaneadoValor = '';
     $('nombreRepuesto').value = p.nombre; $('codigoRepuesto').value = p.codigo;
+    if ($('marcaRepuesto')) $('marcaRepuesto').value = p.marca || '';
+    if ($('codigoInternoRepuesto')) $('codigoInternoRepuesto').value = p.codigoInterno || '';
     $('cantidadActual').value = p.cantidadActual; $('unidadRepuesto').value = p.unidad;
     $('precioCompra').value = p.precioCompra; $('precioVenta').value = p.precioVenta;
     $('categoriaRepuesto').value = p.categoria; $('ubicacionRepuesto').value = p.ubicacion === 'Sin asignar' ? '' : p.ubicacion;
@@ -2128,6 +2144,7 @@ function agregarProductoAProforma(prod, cantidad = 1) {
         lineasProforma.push({
             itemId: prod.id, nombre: prod.nombre, unidad: prod.unidad || '', cantidad: cant,
             precio, descuentoMonto: 0,
+            codigo: prod.codigo || '', marca: prod.marca || '',
             costoUnit: esServicio ? 0 : (Number(prod.precioCompra) || 0), esServicio
         });
     }
@@ -2482,6 +2499,7 @@ function agregarLineaProforma() {
     const esServicio = String(it.id).startsWith('SERV-');
     lineasProforma.push({
         itemId: it.id, nombre: it.nombre, unidad: it.unidad || '', cantidad: cant, precio, descuentoMonto,
+        codigo: it.codigo || '', marca: it.marca || '',
         costoUnit: esServicio ? 0 : (Number(it.precioCompra) || 0), esServicio
     });
     $('pfCantidad').value = 1;
@@ -2546,23 +2564,68 @@ function generarProforma() {
     if (!lineasProforma.length) { Swal.fire({ icon: 'warning', title: 'Proforma vacía', text: 'Agregue al menos un ítem.' }); return; }
 
     const t = totalesProforma();
+    const val = id => { const el = $(id); return el ? String(el.value || '').trim() : ''; };
     cfg.proformaN += 1;
     const pf = {
         id: uid('PF'), numero: 'PF-' + pad(cfg.proformaN, 4), fecha: new Date().toISOString(),
-        validez: Math.max(1, parseInt($('pfValidez').value) || 7), cliente, contacto: $('pfContacto').value.trim(),
+        validez: Math.max(1, parseInt($('pfValidez').value) || 7), cliente,
+        contacto: val('pfContacto') || [val('pfTelefono'), val('pfNit')].filter(Boolean).join(' · '),
+        clienteDireccion: val('pfDireccion'), clienteCiudad: val('pfCiudad'), clienteTelefono: val('pfTelefono'),
+        clienteAtn: val('pfAtn'), clienteNit: val('pfNit'), clienteZona: val('pfZona'), clienteEmail: val('pfEmail'),
+        vendedor: val('pfVendedor'), vendedorCel: val('pfVendedorCel'), vendedorEmail: val('pfVendedorEmail'),
+        moneda: 'BOLIVIANOS', usuario: leerUsuarioSesion() || '',
         obs: $('pfObs').value.trim(), items: lineasProforma.map(l => ({ ...l })),
         subtotal: t.subtotal, descLineas: t.descLineas, descuento: t.montoDesc, montoDesc: t.montoDesc,
         descuentoPct: t.descuentoPct, descuentoTotal: t.descuentoTotal, total: t.total
     };
+    pf.clienteId = guardarClienteDeProforma(pf);
     proformas.unshift(pf);
     mov('proforma', `Proforma ${pf.numero} emitida para ${cliente}`, pf.total);
     persistir();
 
     lineasProforma = [];
-    ['pfCliente', 'pfContacto', 'pfObs'].forEach(i => $(i).value = '');
+    ['pfCliente', 'pfContacto', 'pfObs', 'pfDireccion', 'pfCiudad', 'pfTelefono', 'pfAtn', 'pfNit', 'pfZona', 'pfEmail'].forEach(i => { if ($(i)) $(i).value = ''; });
     $('pfDescuento').value = 0; $('pfDescuentoLinea').value = 0; $('pfValidez').value = 7;
     render();
     imprimirProforma(pf);
+}
+
+// ---------- Registro de clientes ----------
+// Guarda (o actualiza) los datos del cliente que se usaron en la proforma.
+function guardarClienteDeProforma(pf) {
+    const nombre = String(pf.cliente || '').trim();
+    if (!nombre) return '';
+    const datos = {
+        nombre,
+        direccion: pf.clienteDireccion || '',
+        ciudad: pf.clienteCiudad || '',
+        telefono: pf.clienteTelefono || '',
+        atn: pf.clienteAtn || '',
+        nit: pf.clienteNit || '',
+        zona: pf.clienteZona || '',
+        email: pf.clienteEmail || ''
+    };
+    let c = clientes.find(x => String(x.nombre || '').toLowerCase() === nombre.toLowerCase());
+    if (!c) { c = { id: uid('CLI'), ...datos }; clientes.push(c); }
+    else { Object.assign(c, datos); }
+    return c.id;
+}
+
+// Al escribir el nombre del cliente, rellena con los datos guardados.
+function alEscribirClienteProforma() {
+    const nombre = String($('pfCliente').value || '').trim().toLowerCase();
+    if (!nombre) return;
+    const c = clientes.find(x => String(x.nombre || '').toLowerCase() === nombre);
+    if (!c) return;
+    const poner = (id, v) => { const el = $(id); if (el && v) el.value = v; };
+    poner('pfDireccion', c.direccion); poner('pfCiudad', c.ciudad); poner('pfTelefono', c.telefono);
+    poner('pfAtn', c.atn); poner('pfNit', c.nit); poner('pfZona', c.zona); poner('pfEmail', c.email);
+}
+
+function renderListaClientes() {
+    const dl = $('listaClientes');
+    if (!dl) return;
+    dl.innerHTML = clientes.map(c => `<option value="${esc(c.nombre)}"></option>`).join('');
 }
 
 function construirDocProforma(pf) {
@@ -2579,6 +2642,18 @@ function construirDocProforma(pf) {
         vence: vence.toISOString(),
         cliente: pf.cliente,
         contacto: pf.contacto,
+        clienteDireccion: pf.clienteDireccion || '',
+        clienteCiudad: pf.clienteCiudad || '',
+        clienteTelefono: pf.clienteTelefono || pf.contacto || '',
+        clienteAtn: pf.clienteAtn || '',
+        clienteNit: pf.clienteNit || '',
+        clienteZona: pf.clienteZona || '',
+        clienteEmail: pf.clienteEmail || '',
+        vendedor: pf.vendedor || '',
+        vendedorCel: pf.vendedorCel || '',
+        vendedorEmail: pf.vendedorEmail || '',
+        moneda: pf.moneda || 'BOLIVIANOS',
+        usuario: pf.usuario || '',
         items: pf.items,
         subtotal: pf.subtotal,
         descLineas,
@@ -2591,10 +2666,10 @@ function construirDocProforma(pf) {
     return doc;
 }
 
-async function imprimirProforma(pf, formato) {
-    const fmt = formato || await elegirFormato(`Imprimir proforma ${pf.numero || ''}`.trim());
-    if (!fmt) return;
-    imprimirTicket(construirDocProforma(pf), fmt);
+// La proforma sale siempre en hoja carta vertical con el diseño del taller.
+async function imprimirProforma(pf) {
+    const doc = construirDocProforma(pf);
+    imprimirHTML(htmlProformaCarta(doc), { width: '216mm' });
 }
 
 // Arma el documento de la proforma que se está cargando en pantalla (sin emitirla).
@@ -2607,6 +2682,18 @@ function docVistaPreviaProforma() {
         validez: Math.max(1, parseInt($('pfValidez').value) || 7),
         cliente: $('pfCliente').value.trim() || 'Sin cliente',
         contacto: $('pfContacto').value.trim(),
+        clienteDireccion: ($('pfDireccion')?.value || '').trim(),
+        clienteCiudad: ($('pfCiudad')?.value || '').trim(),
+        clienteTelefono: ($('pfTelefono')?.value || '').trim(),
+        clienteAtn: ($('pfAtn')?.value || '').trim(),
+        clienteNit: ($('pfNit')?.value || '').trim(),
+        clienteZona: ($('pfZona')?.value || '').trim(),
+        clienteEmail: ($('pfEmail')?.value || '').trim(),
+        vendedor: ($('pfVendedor')?.value || '').trim(),
+        vendedorCel: ($('pfVendedorCel')?.value || '').trim(),
+        vendedorEmail: ($('pfVendedorEmail')?.value || '').trim(),
+        moneda: 'BOLIVIANOS',
+        usuario: leerUsuarioSesion() || '',
         obs: $('pfObs').value.trim(),
         items: lineasProforma.map(l => ({ ...l })),
         subtotal: t.subtotal,
@@ -2654,8 +2741,11 @@ function vistaPreviaProforma(formato) {
 // Dibuja la vista previa en el formato pedido (80mm o carta).
 function mostrarVistaPrevia(formato) {
     if (!vistaPreviaDoc) return;
-    const fmt = formato === 'carta' || (formato !== '80mm' && cfg.tamanoImpresion === 'carta') ? 'carta' : '80mm';
-    const base = fmt === 'carta' ? htmlTicketCarta(vistaPreviaDoc) : htmlTicket(vistaPreviaDoc);
+    // La proforma se ve siempre en hoja carta con su diseño.
+    const esProforma = vistaPreviaDoc.tipo === 'PROFORMA';
+    const fmt = esProforma || formato === 'carta' || (formato !== '80mm' && cfg.tamanoImpresion === 'carta') ? 'carta' : '80mm';
+    const base = esProforma ? htmlProformaCarta(vistaPreviaDoc)
+        : (fmt === 'carta' ? htmlTicketCarta(vistaPreviaDoc) : htmlTicket(vistaPreviaDoc));
     abrirVistaPrevia(base.replace('</head>', `<style>${PREVIEW_CSS}</style></head>`));
     document.querySelectorAll('.preview-fmt').forEach(b => b.classList.toggle('active', b.dataset.fmt === fmt));
 }
@@ -2986,6 +3076,186 @@ function htmlTicketCarta(doc) {
         </div>
     </div></body></html>`;
     return html;
+}
+
+// =====================================================
+// PROFORMA EN HOJA CARTA (diseño del taller)
+// Hoja vertical, fondo blanco, letra negra sans serif y bordes finos.
+// =====================================================
+let logoImprenta = '';
+
+// Guarda el logo como data URL para que salga también sin internet.
+async function cargarLogoImprenta() {
+    if (logoImprenta || typeof fetch !== 'function') return;
+    try {
+        const r = await fetch('assets/logo-favio.png');
+        if (!r.ok) return;
+        const b = await r.blob();
+        logoImprenta = await new Promise(res => {
+            const fr = new FileReader();
+            fr.onload = () => res(String(fr.result || ''));
+            fr.onerror = () => res('');
+            fr.readAsDataURL(b);
+        });
+    } catch { /* sin logo: se imprime el nombre */ }
+}
+
+function fechaLarga(val) {
+    const d = parseFecha(val);
+    if (!d) return '—';
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    return dd + '/' + mm + '/' + d.getFullYear();
+}
+
+function cantidadTxt(n) {
+    const v = Number(n) || 0;
+    return Number.isInteger(v) ? String(v) : v.toLocaleString('es-BO', { maximumFractionDigits: 3 });
+}
+
+function dosDec(n) {
+    const v = Number(n) || 0;
+    return v.toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function htmlProformaCarta(doc) {
+    const ahora = new Date();
+    const hora = ahora.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const logo = logoImprenta || (typeof location !== 'undefined' ? new URL('assets/logo-favio.png', location.href).href : '');
+
+    const filas = (doc.items || []).map((l, i) => {
+        const cant = Number(l.cantidad) || 0;
+        const precio = Number(l.precio) || 0;
+        const total = cant * precio;
+        const dscto = Math.max(0, Number(l.descuentoMonto) || 0);
+        const importe = total - dscto;
+        return `<tr>
+            <td class="c">${i + 1}</td>
+            <td class="cod">${esc(l.codigo || '')}</td>
+            <td class="prod">${esc(l.nombre || '')}</td>
+            <td class="c">${esc(l.unidad || '')}</td>
+            <td class="c">${esc(l.marca || '')}</td>
+            <td class="c">${cantidadTxt(cant)}</td>
+            <td class="r">${dosDec(precio)}</td>
+            <td class="r">${dosDec(total)}</td>
+            <td class="r">${dscto > 0 ? dosDec(dscto) : '0.00'}</td>
+            <td class="r">${dosDec(importe)}</td>
+        </tr>`;
+    }).join('');
+
+    const descuento = Math.max(0, Number(doc.descLineas) || 0) + Math.max(0, Number(doc.montoDesc) || 0);
+    const datoCliente = (k, v) => `<div><b>${k}:</b><span>${esc(v || '')}</span></div>`;
+
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(doc.numero || 'PROFORMA')}</title>
+    <style id="page-size">@page{size:letter portrait;margin:0}</style>
+    <style>
+        *{box-sizing:border-box}
+        html,body{margin:0;padding:0;background:#fff;color:#000}
+        body{font-family:Calibri,Arial,Helvetica,sans-serif;font-size:10px;line-height:1.35}
+        .sheet{width:216mm;min-height:279mm;padding:12mm 12mm 10mm;background:#fff}
+        .title{text-align:center;font-size:16px;font-weight:700;letter-spacing:2.5px;margin:0 0 10px}
+        .head{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:8px;align-items:stretch;border:1px solid #000;padding:6px}
+        .logo-box{border:1px solid #000;height:48px;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:2px}
+        .logo-box img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+        .logo-box span{font-size:12px;font-weight:700;text-align:center;padding:2px 4px}
+        .center{text-align:center;font-size:9.5px;line-height:1.5}
+        .center strong{display:block;font-size:11px;letter-spacing:.2px}
+        .cot{width:100%;border-collapse:collapse;font-size:9px;height:100%}
+        .cot td{border:1px solid #000;padding:2px 4px}
+        .cot td:first-child{width:46%;font-weight:600}
+        .cot td:last-child{text-align:right;font-weight:700;white-space:nowrap}
+        .cliente{border:1px solid #000;margin-top:8px;padding:6px 8px;display:grid;grid-template-columns:1fr 1fr;gap:1px 18px;font-size:9.5px}
+        .cliente div{display:flex;gap:4px;align-items:baseline;min-height:13px}
+        .cliente b{white-space:nowrap}
+        .linea{border-top:1px solid #000;margin:8px 0 5px}
+        .vend{font-size:9.5px;line-height:1.55}
+        .vend .fila{display:flex;gap:26px;flex-wrap:wrap}
+        table.items{width:100%;border-collapse:collapse;margin-top:8px;table-layout:fixed}
+        table.items thead{display:table-header-group}
+        table.items thead th{border-top:1px solid #000;border-bottom:1px solid #000;padding:3px 2px;font-size:8.5px;font-weight:700;text-align:center}
+        table.items thead th.r{text-align:right}
+        table.items thead th.l{text-align:left}
+        table.items tbody td{padding:3px 2px;font-size:9.5px;vertical-align:top}
+        table.items tbody td.c{text-align:center}
+        table.items tbody td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+        table.items tbody td.prod{word-wrap:break-word;white-space:normal;line-height:1.25;padding-right:6px}
+        table.items tbody td.cod{text-align:center;word-break:break-all;font-size:8.5px}
+        table.items tbody tr{page-break-inside:avoid}
+        .tot{margin-top:8px;display:flex;justify-content:flex-end}
+        .tot table{border-collapse:collapse;min-width:215px;font-size:10px}
+        .tot td{padding:2px 4px}
+        .tot td.lbl{text-align:right}
+        .tot td.val{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:92px}
+        .tot tr.grand td{border-top:1px solid #000;font-weight:700;font-size:11.5px;padding-top:4px}
+        .pie{margin-top:7mm;border-top:1px solid #000;padding-top:4px;font-size:9px}
+        .obs{margin-top:6px;font-size:9px}
+    </style></head><body><div class="sheet">
+        <div class="title">PROFORMA</div>
+
+        <div class="head">
+            <div class="logo-box">
+                ${logo ? `<img src="${logo}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='block'"><span style="display:none">${esc(cfg.nombre)}</span>` : `<span>${esc(cfg.nombre)}</span>`}
+            </div>
+            <div class="center">
+                <strong>${esc(cfg.nombre)}</strong>
+                ${cfg.propietario ? `${esc(cfg.propietario)}<br>` : ''}
+                ${cfg.direccion ? `${esc(cfg.direccion)}<br>` : ''}
+                ${cfg.telefono ? `Telf.: ${esc(cfg.telefono)}<br>` : ''}
+                ${cfg.nit ? `NIT: ${esc(cfg.nit)}` : ''}
+            </div>
+            <table class="cot">
+                <tr><td>N° Cotización</td><td>${esc(doc.numero || '')}</td></tr>
+                <tr><td>Fecha</td><td>${fechaLarga(doc.fecha)}</td></tr>
+                <tr><td>Moneda</td><td>${esc(doc.moneda || 'BOLIVIANOS')}</td></tr>
+            </table>
+        </div>
+
+        <div class="cliente">
+            ${datoCliente('Cliente', doc.cliente)}
+            ${datoCliente('ATN', doc.clienteAtn)}
+            ${datoCliente('Dirección', doc.clienteDireccion)}
+            ${datoCliente('NIT', doc.clienteNit)}
+            ${datoCliente('Ciudad', doc.clienteCiudad)}
+            ${datoCliente('Zona', doc.clienteZona)}
+            ${datoCliente('Teléfono', doc.clienteTelefono || doc.contacto)}
+            ${datoCliente('Email', doc.clienteEmail)}
+        </div>
+
+        <div class="linea"></div>
+        <div class="vend">
+            <div class="fila"><span><b>Usuario:</b> ${esc(doc.usuario || leerUsuarioSesion() || '')}</span></div>
+            <div class="fila">
+                <span><b>Vendedor:</b> ${esc(doc.vendedor || '')}</span>
+                <span><b>Cel:</b> ${esc(doc.vendedorCel || '')}</span>
+                <span><b>Email:</b> ${esc(doc.vendedorEmail || '')}</span>
+            </div>
+        </div>
+
+        <table class="items">
+            <colgroup>
+                <col style="width:4%"><col style="width:10%"><col style="width:30%"><col style="width:5%">
+                <col style="width:11%"><col style="width:6%"><col style="width:9%"><col style="width:9%">
+                <col style="width:8%"><col style="width:8%">
+            </colgroup>
+            <thead><tr>
+                <th>N°</th><th>Código</th><th class="l">Producto</th><th>U.M.</th><th>Marca</th>
+                <th>Cant.</th><th class="r">Precio</th><th class="r">Total</th><th class="r">Dscto.</th><th class="r">Importe</th>
+            </tr></thead>
+            <tbody>${filas}</tbody>
+        </table>
+
+        <div class="tot">
+            <table>
+                <tr><td class="lbl">Subtotal</td><td class="val">${dosDec(doc.subtotal)}</td></tr>
+                <tr><td class="lbl">Descuento</td><td class="val">${dosDec(descuento)}</td></tr>
+                <tr class="grand"><td class="lbl">TOTAL</td><td class="val">${dosDec(doc.total)}</td></tr>
+            </table>
+        </div>
+
+        ${doc.obs ? `<div class="obs"><b>Obs.:</b> ${esc(doc.obs)}</div>` : ''}
+
+        <div class="pie">Fecha: ${fechaLarga(doc.fecha)} &nbsp; Hora: ${hora} &nbsp; Usuario: ${esc(leerUsuarioSesion() || doc.usuario || '')}</div>
+    </div></body></html>`;
 }
 
 function reimprimirProforma(id) {

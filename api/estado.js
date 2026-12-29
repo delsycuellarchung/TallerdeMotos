@@ -30,18 +30,21 @@ const bool = v => v === true || v === 'true' || v === 1 || v === '1';
 // ------------------------------------------------------------
 async function leerEstado() {
     const q = sql();
-    const [cfg, productos, servicios, trabajadores, proformas, items, ventas, trabajos, gastos, historial] = await Promise.all([
+    const [cfg, productos, servicios, trabajadores, proformas, items, ventas, trabajos, gastos, historial, clientes] = await Promise.all([
         q`SELECT nombre, propietario, telefono, direccion, ci, nit, tamano_impresion, proforma_n, version FROM configuracion_taller WHERE id = 1`,
-        q`SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto FROM productos ORDER BY creado_en`,
+        q`SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno FROM productos ORDER BY creado_en`,
         q`SELECT id, nombre, precio FROM servicios ORDER BY creado_en`,
         q`SELECT id, nombre FROM trabajadores ORDER BY nombre`,
-        q`SELECT id, numero, fecha, validez_dias, cliente, contacto, observaciones, subtotal, desc_lineas, descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids FROM proformas ORDER BY fecha DESC`,
-        q`SELECT proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio FROM proforma_items ORDER BY proforma_id, orden`,
+        q`SELECT id, numero, fecha, validez_dias, cliente, contacto, observaciones, subtotal, desc_lineas, descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids,
+                 cliente_id, cliente_direccion, cliente_ciudad, cliente_telefono, cliente_atn, cliente_nit, cliente_zona, cliente_email,
+                 vendedor, vendedor_cel, vendedor_email, moneda, usuario FROM proformas ORDER BY fecha DESC`,
+        q`SELECT proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio, codigo, marca FROM proforma_items ORDER BY proforma_id, orden`,
         q`SELECT id, grupo_id, fecha, tipo, item_id, nombre, unidad, cantidad, precio_unit, descuento, descuento_tipo, descuento_monto, costo_unit, total, costo_total, cliente, proforma_numero FROM ventas ORDER BY fecha DESC`,
         q`SELECT j.id, j.fecha, t.nombre AS empleado, j.descripcion, j.costo, j.estado, j.pct_trabajador, j.venta_id
            FROM trabajos j LEFT JOIN trabajadores t ON t.id = j.trabajador_id ORDER BY j.fecha DESC`,
         q`SELECT id, fecha, concepto, categoria, monto, nota FROM gastos ORDER BY fecha DESC`,
-        q`SELECT id, fecha, tipo, detalle, monto FROM historial ORDER BY fecha DESC`
+        q`SELECT id, fecha, tipo, detalle, monto FROM historial ORDER BY fecha DESC`,
+        q`SELECT id, nombre, direccion, ciudad, telefono, atn, nit, zona, email FROM clientes ORDER BY nombre`
     ]);
 
     const itemsPorProforma = new Map();
@@ -55,7 +58,9 @@ async function leerEstado() {
             precio: num(it.precio),
             descuentoMonto: num(it.descuento_monto),
             costoUnit: num(it.costo_unit),
-            esServicio: !!it.es_servicio
+            esServicio: !!it.es_servicio,
+            codigo: it.codigo || '',
+            marca: it.marca || ''
         });
         itemsPorProforma.set(it.proforma_id, lista);
     }
@@ -83,6 +88,8 @@ async function leerEstado() {
             categoria: p.categoria,
             ubicacion: p.ubicacion,
             codigo: p.codigo,
+            marca: p.marca || '',
+            codigoInterno: p.codigo_interno || '',
             foto: p.foto || ''
         })),
         servicios: servicios.map(s => ({ id: s.id, nombre: s.nombre, precio: num(s.precio) })),
@@ -105,7 +112,20 @@ async function leerEstado() {
                 descuentoPct: num(pf.descuento_pct),
                 descuentoTotal: num(pf.descuento_total),
                 total,
-                ventaIds: jsonArray(pf.venta_ids)
+                ventaIds: jsonArray(pf.venta_ids),
+                clienteId: pf.cliente_id || '',
+                clienteDireccion: pf.cliente_direccion || '',
+                clienteCiudad: pf.cliente_ciudad || '',
+                clienteTelefono: pf.cliente_telefono || '',
+                clienteAtn: pf.cliente_atn || '',
+                clienteNit: pf.cliente_nit || '',
+                clienteZona: pf.cliente_zona || '',
+                clienteEmail: pf.cliente_email || '',
+                vendedor: pf.vendedor || '',
+                vendedorCel: pf.vendedor_cel || '',
+                vendedorEmail: pf.vendedor_email || '',
+                moneda: pf.moneda || 'BOLIVIANOS',
+                usuario: pf.usuario || ''
             };
             if (pf.convertida) item.convertida = true;
             if (pf.convertida_en) item.convertidaEn = iso(pf.convertida_en);
@@ -156,6 +176,18 @@ async function leerEstado() {
             tipo: h.tipo,
             detalle: h.detalle,
             monto: h.monto === null || h.monto === undefined ? null : num(h.monto)
+        })),
+
+        clientes: clientes.map(c => ({
+            id: c.id,
+            nombre: c.nombre,
+            direccion: c.direccion || '',
+            ciudad: c.ciudad || '',
+            telefono: c.telefono || '',
+            atn: c.atn || '',
+            nit: c.nit || '',
+            zona: c.zona || '',
+            email: c.email || ''
         }))
     };
 }
@@ -194,9 +226,36 @@ function preparar(datos) {
             categoria: texto(p.categoria) || 'Mecánica',
             ubicacion: texto(p.ubicacion) || 'Sin asignar',
             codigo: candidato,
+            marca: texto(p.marca),
+            codigo_interno: texto(p.codigoInterno || p.codigo_interno),
             foto: texto(p.foto)
         };
     });
+
+    // Registro de clientes: el nombre es único.
+    const clientes = (Array.isArray(datos.clientes) ? datos.clientes : [])
+        .map(c => ({
+            id: texto(c.id),
+            nombre: texto(c.nombre).trim(),
+            direccion: texto(c.direccion),
+            ciudad: texto(c.ciudad),
+            telefono: texto(c.telefono),
+            atn: texto(c.atn),
+            nit: texto(c.nit),
+            zona: texto(c.zona),
+            email: texto(c.email)
+        }))
+        .filter(c => c.nombre);
+    // Se quitan repetidos por nombre (gana el primero) y los ids vacíos.
+    const nombresCli = new Set();
+    const clienteRows = [];
+    for (const c of clientes) {
+        const clave = c.nombre.toLowerCase();
+        if (nombresCli.has(clave)) continue;
+        nombresCli.add(clave);
+        if (!c.id) c.id = 'CLI-' + Math.random().toString(36).slice(2, 10);
+        clienteRows.push(c);
+    }
 
     // Trabajadores: nombre único; también se agregan los que aparecen en trabajos.
     const nombres = new Set();
@@ -237,7 +296,20 @@ function preparar(datos) {
         convertida_en: pf.convertidaEn ? iso(pf.convertidaEn) : null,
         anulada: bool(pf.anulada),
         anuladas: Math.max(0, Math.round(num(pf.anuladas))),
-        venta_ids: JSON.stringify(Array.isArray(pf.ventaIds) ? pf.ventaIds : [])
+        venta_ids: JSON.stringify(Array.isArray(pf.ventaIds) ? pf.ventaIds : []),
+        cliente_id: texto(pf.clienteId),
+        cliente_direccion: texto(pf.clienteDireccion),
+        cliente_ciudad: texto(pf.clienteCiudad),
+        cliente_telefono: texto(pf.clienteTelefono),
+        cliente_atn: texto(pf.clienteAtn),
+        cliente_nit: texto(pf.clienteNit),
+        cliente_zona: texto(pf.clienteZona),
+        cliente_email: texto(pf.clienteEmail),
+        vendedor: texto(pf.vendedor),
+        vendedor_cel: texto(pf.vendedorCel),
+        vendedor_email: texto(pf.vendedorEmail),
+        moneda: texto(pf.moneda) || 'BOLIVIANOS',
+        usuario: texto(pf.usuario)
     }));
 
     const itemRows = [];
@@ -254,7 +326,9 @@ function preparar(datos) {
                 precio: Math.max(0, num(it.precio)),
                 descuento_monto: Math.max(0, num(it.descuentoMonto)),
                 costo_unit: Math.max(0, num(it.costoUnit)),
-                es_servicio: bool(it.esServicio)
+                es_servicio: bool(it.esServicio),
+                codigo: texto(it.codigo),
+                marca: texto(it.marca)
             });
         });
     });
@@ -312,7 +386,7 @@ function preparar(datos) {
     }));
 
     return {
-        productos, servicios, trabajadores, pfRows, itemRows, ventaRows, trabajoRows, gastoRows, historialRows,
+        productos, servicios, trabajadores, pfRows, itemRows, ventaRows, trabajoRows, gastoRows, historialRows, clienteRows,
         cfg: {
             nombre: texto(cfg.nombre).trim() || 'Taller de Motos',
             propietario: texto(cfg.propietario).trim(),
@@ -348,15 +422,21 @@ async function guardarEstado(datos) {
         tx`DELETE FROM ventas`,
         tx`DELETE FROM proformas`,
         tx`DELETE FROM productos`,
+        tx`DELETE FROM clientes`,
         tx`DELETE FROM servicios`,
         tx`DELETE FROM trabajadores`,
         tx`DELETE FROM gastos`,
         tx`DELETE FROM historial`,
 
-        tx`INSERT INTO productos (id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto)
-           SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto
+        tx`INSERT INTO productos (id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno)
+           SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno
            FROM jsonb_to_recordset(${J(d.productos)}::jsonb) AS x(id text, nombre text, cantidad_actual numeric, unidad text,
-             precio_compra numeric, precio_venta numeric, categoria text, ubicacion text, codigo text, foto text)`,
+             precio_compra numeric, precio_venta numeric, categoria text, ubicacion text, codigo text, foto text, marca text, codigo_interno text)`,
+
+        tx`INSERT INTO clientes (id, nombre, direccion, ciudad, telefono, atn, nit, zona, email)
+           SELECT id, nombre, direccion, ciudad, telefono, atn, nit, zona, email
+           FROM jsonb_to_recordset(${J(d.clienteRows)}::jsonb) AS x(id text, nombre text, direccion text, ciudad text,
+             telefono text, atn text, nit text, zona text, email text)`,
 
         tx`INSERT INTO servicios (id, nombre, precio)
            SELECT id, nombre, precio FROM jsonb_to_recordset(${J(d.servicios)}::jsonb) AS x(id text, nombre text, precio numeric)`,
@@ -365,18 +445,26 @@ async function guardarEstado(datos) {
            SELECT id, nombre FROM jsonb_to_recordset(${J(d.trabajadores)}::jsonb) AS x(id text, nombre text)`,
 
         tx`INSERT INTO proformas (id, numero, fecha, validez_dias, cliente, contacto, observaciones, subtotal, desc_lineas,
-               descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids)
+               descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids,
+               cliente_id, cliente_direccion, cliente_ciudad, cliente_telefono, cliente_atn, cliente_nit, cliente_zona, cliente_email,
+               vendedor, vendedor_cel, vendedor_email, moneda, usuario)
            SELECT id, numero, fecha, validez_dias, cliente, contacto, observaciones, subtotal, desc_lineas,
-               descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids
+               descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids,
+               cliente_id, cliente_direccion, cliente_ciudad, cliente_telefono, cliente_atn, cliente_nit, cliente_zona, cliente_email,
+               vendedor, vendedor_cel, vendedor_email, moneda, usuario
            FROM jsonb_to_recordset(${J(d.pfRows)}::jsonb) AS x(id text, numero text, fecha timestamptz, validez_dias integer,
              cliente text, contacto text, observaciones text, subtotal numeric, desc_lineas numeric, descuento_pct numeric,
              monto_desc numeric, descuento_total numeric, total numeric, convertida boolean, convertida_en timestamptz,
-             anulada boolean, anuladas integer, venta_ids text)`,
+             anulada boolean, anuladas integer, venta_ids text,
+             cliente_id text, cliente_direccion text, cliente_ciudad text, cliente_telefono text, cliente_atn text,
+             cliente_nit text, cliente_zona text, cliente_email text, vendedor text, vendedor_cel text, vendedor_email text,
+             moneda text, usuario text)`,
 
-        tx`INSERT INTO proforma_items (proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio)
-           SELECT proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio
+        tx`INSERT INTO proforma_items (proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio, codigo, marca)
+           SELECT proforma_id, orden, item_id, nombre, unidad, cantidad, precio, descuento_monto, costo_unit, es_servicio, codigo, marca
            FROM jsonb_to_recordset(${J(d.itemRows)}::jsonb) AS x(proforma_id text, orden integer, item_id text, nombre text,
-             unidad text, cantidad numeric, precio numeric, descuento_monto numeric, costo_unit numeric, es_servicio boolean)`,
+             unidad text, cantidad numeric, precio numeric, descuento_monto numeric, costo_unit numeric, es_servicio boolean,
+             codigo text, marca text)`,
 
         tx`INSERT INTO ventas (id, grupo_id, fecha, tipo, item_id, nombre, unidad, cantidad, precio_unit, descuento,
                descuento_tipo, descuento_monto, costo_unit, total, costo_total, cliente, proforma_numero)

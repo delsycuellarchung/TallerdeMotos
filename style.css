@@ -1248,3 +1248,11 @@ body {
 .cargando-datos { position: fixed; inset: 0; z-index: 400; display: flex; align-items: center; justify-content: center;
   background: rgba(250, 248, 255, .88); font-size: 14px; font-weight: 600; color: #0e4a52; }
 .cargando-datos.oculto { display: none; }
+
+/* ================= DATOS DEL CLIENTE EN LA PROFORMA ================= */
+.pf-cliente { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; margin-bottom: 6px; }
+.pf-cliente .field { min-width: 0; }
+.pf-cliente input { margin-bottom: 0; }
+@media (max-width: 700px) {
+    .pf-cliente { grid-template-columns: 1fr; }
+}
