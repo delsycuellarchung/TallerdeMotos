@@ -282,6 +282,7 @@
                                                 <button type="button" class="btn btn-primary btn-fit" id="btnEscanearCodigo" onclick="escanearCodigo()"><svg class="ic"><use href="#i-camera"/></svg>Escanear</button>
                                                 <button type="button" class="btn btn-outline btn-fit" onclick="generarCodigoForm()"><svg class="ic"><use href="#i-sparkle"/></svg>Generar</button>
                                             </div>
+                                            <div id="modoEscaneoForm" class="scan-modo"></div>
                                             <div id="codigoPreview" class="codigo-preview"><span class="codigo-vacio">Sin código aún. Generá o escribí uno.</span></div>
                                             <button type="button" class="btn btn-primary btn-block" id="btnImprimirCodigo" style="display:none" onclick="imprimirEtiquetaForm()"><svg class="ic"><use href="#i-printer"/></svg>Imprimir etiqueta</button>
                                         </div>
@@ -389,12 +390,13 @@
                     <div class="card card-brass">
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escáner de código de barras</h3></div>
 
-                        <label class="lbl">Lector USB o ingreso manual</label>
+                        <label class="lbl" id="etiquetaModoLector">Lector USB o ingreso manual</label>
                         <div class="inline">
                             <input type="text" id="inputBarra" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
                             <button class="btn btn-primary btn-fit" onclick="enviarCodigoManual()">Buscar</button>
                         </div>
                         <div id="scanEstado" class="scan-estado" aria-live="polite">Listo para escanear: pasá el lector por la etiqueta.</div>
+                        <div id="modoEscaneoVentas" class="scan-modo" aria-live="polite"></div>
 
                         <div id="reader"></div>
                     </div>

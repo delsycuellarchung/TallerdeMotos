@@ -205,6 +205,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('keydown', capturarEscaneoGlobal, true);
     if ($('buscadorRepuestos')) $('buscadorRepuestos').addEventListener('input', alEscribirBuscador);
     $('codigoRepuesto').addEventListener('input', () => { actualizarVistaCodigo(); terminarPistola(); });
+    pintarModoEscaneo();
     $('codigoRepuesto').addEventListener('keydown', e => {
         // La pistola cierra con Enter (o Tab): se da la lectura por terminada
         // y el código queda marcado como leído del envase (no se le cambia el formato).
@@ -365,7 +366,7 @@ function cerrarMenu() {
 
 function irA(vista) {
     vistaActual = vista;
-    if (vista === 'ventas') marcarEscaneo('Listo para escanear: pasá el lector por la etiqueta.');
+    if (vista === 'ventas') { marcarEscaneo(esDispositivoMovil() ? 'Listo para escanear: apuntá la cámara al código.' : 'Listo para escanear: pasá el lector por la etiqueta.'); pintarModoEscaneo(); }
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + vista));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === vista));
     $('tituloVista').textContent = TITULOS[vista];
@@ -946,6 +947,37 @@ function esDispositivoMovil() {
     if (/Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(ua)) return true;
     return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
         && window.matchMedia('(pointer: coarse)').matches;
+}
+
+// ¿Este dispositivo puede escanear con la cámara? Se muestra en pantalla para
+// que se sepa de un vistazo con qué se va a escanear.
+function estadoEscanerDispositivo() {
+    const movil = esDispositivoMovil();
+    const apiCamara = typeof navigator !== 'undefined' && navigator.mediaDevices
+        && typeof navigator.mediaDevices.getUserMedia === 'function';
+    const conexionSegura = typeof window === 'undefined' || window.isSecureContext !== false;
+    const libreria = typeof Html5Qrcode !== 'undefined';
+    if (!movil) {
+        return { tipo: 'pistola', icono: 'barcode', texto: 'En esta computadora se escanea con la pistola lectora (la cámara queda para celulares).' };
+    }
+    if (!libreria) return { tipo: 'aviso', icono: 'alert', texto: 'Este dispositivo no puede usar la cámara: no se cargó el lector.' };
+    if (!conexionSegura) return { tipo: 'aviso', icono: 'alert', texto: 'Este dispositivo no puede usar la cámara: hay que abrir el sistema con https.' };
+    if (!apiCamara) return { tipo: 'aviso', icono: 'alert', texto: 'Este dispositivo no puede usar la cámara: el navegador no la permite.' };
+    return { tipo: 'camara', icono: 'camera', texto: 'Cámara lista: en este dispositivo se escanea con la cámara.' };
+}
+
+function pintarModoEscaneo() {
+    const e = estadoEscanerDispositivo();
+    ['modoEscaneoVentas', 'modoEscaneoForm'].forEach(id => {
+        const el = $(id);
+        if (!el) return;
+        el.className = 'scan-modo ' + e.tipo;
+        el.innerHTML = ic(e.icono) + `<span>${esc(e.texto)}</span>`;
+    });
+    const etiqueta = $('etiquetaModoLector');
+    if (etiqueta) {
+        etiqueta.textContent = e.tipo === 'camara' ? 'Cámara del celular o ingreso manual' : 'Lector USB o ingreso manual';
+    }
 }
 
 // Botón Escanear del formulario de producto.
