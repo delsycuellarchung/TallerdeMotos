@@ -911,6 +911,20 @@ body {
 #cardProducto .sec .n { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; color: var(--petrol); background: #e2eff1; letter-spacing: 0; }
 
 #cardProducto .lbl { display: block; font-size: 12.5px; font-weight: 600; color: #3c4e58; margin-bottom: 7px; }
+
+/* Campos obligatorios: asterisco en la etiqueta y, si falta el dato, el campo
+   queda marcado en rojo hasta que se escribe algo. */
+.req { color: var(--red); font-weight: 700; }
+#cardProducto .campo-falta input, #cardProducto .campo-falta select,
+#cardServicio .campo-falta input {
+    border-color: var(--red); background-color: #fff7f5;
+    box-shadow: 0 0 0 3px rgba(179, 64, 47, .13);
+}
+.campo-falta .lbl { color: var(--red); }
+/* Lista de campos que faltan dentro de la alerta. */
+.falta-lista { text-align: left; margin: 12px 0 0; padding: 0 0 0 18px; font-size: 14px; line-height: 1.6; }
+.falta-lista li { margin-bottom: 4px; }
+.falta-lista li span { display: block; color: var(--muted); font-size: 12.5px; }
 #cardProducto .lbl em { font-style: normal; font-weight: 500; color: #9aa8b0; }
 #cardProducto input, #cardProducto select {
     width: 100%; padding: 12px 14px; margin-bottom: 14px; border: 1px solid #d9e1e1; border-radius: 12px;

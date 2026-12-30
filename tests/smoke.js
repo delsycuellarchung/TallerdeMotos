@@ -322,11 +322,38 @@ function leerZip(buf) {
         assert.match(html, /Importe<\/span><span class="val">Bs 45/);
     });
 
+    await test('registro de producto: si falta un campo avisa cuál y no lo guarda', async () => {
+        const { t, document, swalCalls } = boot();
+        const campo = (id, v) => { document.getElementById(id).value = v; };
+        // Nombre, código, marca, precio compra y precio venta cargados: falta Ubicación.
+        campo('nombreRepuesto', 'Sin ubicación');
+        campo('codigoRepuesto', '7590000000031');
+        campo('marcaRepuesto', 'NGK');
+        campo('cantidadActual', '4');
+        campo('unidadRepuesto', 'PZA');
+        campo('precioCompra', '10');
+        campo('precioVenta', '25');
+        await t.agregarRepuesto();
+        assert.equal(t.inventario.length, 0, 'no se registra el producto con campos vacíos');
+        assert.ok(swalCalls.some(c => /Falta el campo: Ubicación/.test(String(c.title || ''))), 'la alerta nombra el campo que falta');
+
+        // Varios campos vacíos: la alerta los enumera todos.
+        const otro = boot();
+        await otro.t.agregarRepuesto();
+        const alerta = otro.swalCalls.find(c => /Faltan \d+ campos/.test(String(c.title || '')));
+        assert.ok(alerta, 'avisa cuando faltan varios campos');
+        assert.match(String(alerta.html), /Nombre del producto/);
+        assert.match(String(alerta.html), /Código de barras/);
+        assert.match(String(alerta.html), /Precio de venta/);
+        assert.equal(otro.t.inventario.length, 0, 'no guarda nada');
+    });
+
     await test('registro de producto: guarda costo total, descuento e importe (y aplica el descuento por defecto)', async () => {
         const { t, document } = boot();
         const campo = (id, v) => { document.getElementById(id).value = v; };
         campo('nombreRepuesto', 'Bujía con descuento');
         campo('codigoRepuesto', '7590000000017');
+        campo('marcaRepuesto', 'NGK');
         campo('cantidadActual', '4');
         campo('unidadRepuesto', 'PZA');
         campo('precioCompra', '10');
@@ -353,10 +380,12 @@ function leerZip(buf) {
         t.fotoTemp = foto;
         campo('nombreRepuesto', 'Producto con foto');
         campo('codigoRepuesto', '7590000000024');
+        campo('marcaRepuesto', 'BOSCH');
         campo('cantidadActual', '3');
         campo('unidadRepuesto', 'PZA');
         campo('precioCompra', '10');
         campo('precioVenta', '25');
+        campo('ubicacionRepuesto', 'Caja 1');
         await t.agregarRepuesto();
         assert.equal(t.inventario[0].foto, foto, 'la foto queda guardada en el producto');
         // En la tarjeta del catálogo se muestra como imagen y con respaldo de icono.

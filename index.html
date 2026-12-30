@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css?v=20">
+    <link rel="stylesheet" href="style.css?v=21">
     <script src="vendor/html5-qrcode.min.js" type="text/javascript" onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode'"></script>
     <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'"></script>
     <script src="vendor/sweetalert2.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/sweetalert2@11'"></script>
@@ -272,11 +272,11 @@
                                     <div class="sec"><span class="n">1</span>Identificación</div>
                                     <div class="frow two">
                                         <div class="field">
-                                            <label class="lbl">Nombre del producto</label>
+                                            <label class="lbl">Nombre del producto <span class="req">*</span></label>
                                             <input type="text" id="nombreRepuesto" placeholder="Ej: Barniz alto sólido, Pistón NPI">
                                         </div>
                                         <div class="field">
-                                            <label class="lbl">Código de barras</label>
+                                            <label class="lbl">Código de barras <span class="req">*</span></label>
                                             <div class="inline">
                                                 <input type="text" id="codigoRepuesto" placeholder="Escanee o escriba el código">
                                                 <button type="button" class="btn btn-primary btn-fit" id="btnEscanearCodigo" onclick="escanearCodigo()"><svg class="ic"><use href="#i-camera"/></svg>Escanear</button>
@@ -289,7 +289,7 @@
                                     </div>
                                     <div class="frow two" style="margin-top:14px">
                                         <div class="field">
-                                            <label class="lbl">Marca</label>
+                                            <label class="lbl">Marca <span class="req">*</span></label>
                                             <input type="text" id="marcaRepuesto" placeholder="Ej: NGK, Bosch, Yamaha">
                                         </div>
                                         <div class="field">
@@ -303,7 +303,7 @@
                                     <div class="sec"><span class="n">2</span>Stock y precios</div>
                                     <div class="frow four">
                                         <div class="field">
-                                            <label class="lbl">Cantidad</label>
+                                            <label class="lbl">Cantidad <span class="req">*</span></label>
                                             <input type="number" id="cantidadActual" placeholder="0" min="0" step="any" oninput="calcMargenForm()">
                                         </div>
                                         <div class="field">
@@ -321,11 +321,11 @@
                                             </select>
                                         </div>
                                         <div class="field">
-                                            <label class="lbl">Precio de compra (Bs)</label>
+                                            <label class="lbl">Precio de compra (Bs) <span class="req">*</span></label>
                                             <input type="number" id="precioCompra" placeholder="0.00" min="0" step="any" oninput="calcMargenForm()">
                                         </div>
                                         <div class="field">
-                                            <label class="lbl">Precio de venta (Bs)</label>
+                                            <label class="lbl">Precio de venta (Bs) <span class="req">*</span></label>
                                             <input type="number" id="precioVenta" placeholder="0.00" min="0" step="any" oninput="calcMargenForm()">
                                         </div>
                                     </div>
@@ -358,7 +358,7 @@
                                             </select>
                                         </div>
                                         <div class="field">
-                                            <label class="lbl">Ubicación <em>(opcional)</em></label>
+                                            <label class="lbl">Ubicación <span class="req">*</span></label>
                                             <input type="text" id="ubicacionRepuesto" placeholder="Estante o fila">
                                         </div>
                                     </div>
@@ -377,11 +377,11 @@
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-wrench"/></svg></span>Registrar servicio o mano de obra</h3></div>
                         <div class="svc-grid">
                             <div class="field">
-                                <label class="lbl">Nombre del servicio</label>
+                                <label class="lbl">Nombre del servicio <span class="req">*</span></label>
                                 <input type="text" id="nombreServicio" placeholder="Ej: Rectificado de cilindro">
                             </div>
                             <div class="field">
-                                <label class="lbl">Precio de venta al cliente (Bs)</label>
+                                <label class="lbl">Precio de venta al cliente (Bs) <span class="req">*</span></label>
                                 <input type="number" id="precioServicio" placeholder="0.00" min="0" step="any">
                             </div>
                             <button class="btn btn-primary" onclick="agregarServicio()"><svg class="ic"><use href="#i-check"/></svg>Guardar servicio</button>
@@ -811,6 +811,6 @@
     </div>
 </div>
 
-<script src="app.js?v=39"></script>
+<script src="app.js?v=40"></script>
 </body>
 </html>

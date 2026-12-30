@@ -187,6 +187,11 @@ document.addEventListener('DOMContentLoaded', () => {
     // En fase de captura: así los avisos de SweetAlert (que cortan la propagación del teclado)
     // no se comen la lectura del lector.
     document.addEventListener('keydown', capturarEscaneoGlobal, true);
+    // Al escribir en un campo marcado como faltante se limpia el aviso rojo.
+    document.addEventListener('input', e => {
+        const caja = e.target && e.target.closest ? e.target.closest('.campo-falta') : null;
+        if (caja) caja.classList.remove('campo-falta');
+    }, true);
     if ($('buscadorRepuestos')) $('buscadorRepuestos').addEventListener('input', alEscribirBuscador);
     $('codigoRepuesto').addEventListener('input', () => { actualizarVistaCodigo(); terminarPistola(); });
     // La proforma en curso se guarda sola en la base mientras se escribe.
@@ -1200,6 +1205,77 @@ function limpiarFormProducto() {
 }
 function cancelarEdicion() { limpiarFormProducto(); }
 
+// ---------- Campos obligatorios del registro de producto ----------
+// Orden en que se piden: los datos del producto primero y luego stock y precios.
+const CAMPOS_PRODUCTO = [
+    { id: 'nombreRepuesto', etiqueta: 'Nombre del producto' },
+    { id: 'codigoRepuesto', etiqueta: 'Código de barras' },
+    { id: 'marcaRepuesto', etiqueta: 'Marca' },
+    { id: 'cantidadActual', etiqueta: 'Cantidad' },
+    { id: 'precioCompra', etiqueta: 'Precio de compra' },
+    { id: 'precioVenta', etiqueta: 'Precio de venta' },
+    { id: 'ubicacionRepuesto', etiqueta: 'Ubicación' }
+];
+
+function marcarCampoFaltante(el, falta) {
+    const caja = el && el.closest ? el.closest('.field') : null;
+    if (caja) caja.classList.toggle('campo-falta', !!falta);
+}
+
+function limpiarCamposFaltantes(contenedorId) {
+    document.querySelectorAll(`#${contenedorId} .campo-falta`).forEach(c => c.classList.remove('campo-falta'));
+}
+
+// Devuelve la lista de campos sin llenar (o con un valor que no sirve) para que
+// la alerta diga exactamente cuál falta.
+function faltantesProducto() {
+    const faltan = [];
+    CAMPOS_PRODUCTO.forEach(c => {
+        const el = $(c.id); if (!el) return;
+        const v = String(el.value == null ? '' : el.value).trim();
+        if (!v) { faltan.push({ el, etiqueta: c.etiqueta, motivo: 'vacío' }); return; }
+        if (el.type === 'number') {
+            const n = Number(v);
+            if (!isFinite(n)) { faltan.push({ el, etiqueta: c.etiqueta, motivo: 'valor no válido' }); return; }
+            // El costo puede ser 0 (donación); el resto debe ser mayor que 0.
+            // Al editar se admite cantidad 0 para dejar el producto agotado.
+            const ceroPermitido = c.id === 'precioCompra' || (c.id === 'cantidadActual' && editandoId);
+            if (n <= 0 && !ceroPermitido) faltan.push({ el, etiqueta: c.etiqueta, motivo: 'en cero (debe ser mayor a 0)' });
+        }
+    });
+    return faltan;
+}
+
+// Marca los campos, lleva el cursor al primero que falta y muestra la alerta
+// con el nombre del campo (uno solo o la lista si son varios).
+function avisarCamposFaltantes(faltan, que) {
+    faltan.forEach(f => marcarCampoFaltante(f.el, true));
+    const primero = faltan[0].el;
+    if (primero && primero.focus) {
+        try { primero.focus({ preventScroll: true }); } catch { primero.focus(); }
+        if (primero.scrollIntoView) primero.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    if (faltan.length === 1) {
+        const f = faltan[0];
+        Swal.fire({
+            icon: 'warning',
+            title: `Falta el campo: ${f.etiqueta}`,
+            html: `<p>El campo <b>${esc(f.etiqueta)}</b> está ${esc(f.motivo)}. Complétalo para ${esc(que)}.</p>`,
+            confirmButtonText: 'Revisar'
+        });
+        return;
+    }
+    // En la lista basta el nombre; solo se agrega el detalle si el valor no sirve
+    // (por ejemplo «en cero»), no cuando simplemente está vacío.
+    const lista = faltan.map(f => `<li><b>${esc(f.etiqueta)}</b>${f.motivo === 'vacío' ? '' : `<span>${esc(f.motivo)}</span>`}</li>`).join('');
+    Swal.fire({
+        icon: 'warning',
+        title: `Faltan ${faltan.length} campos`,
+        html: `<p>Completa estos campos para ${esc(que)}:</p><ul class="falta-lista">${lista}</ul>`,
+        confirmButtonText: 'Revisar'
+    });
+}
+
 async function agregarRepuesto() {
     // Si la foto recién elegida todavía se está procesando, se espera antes de guardar.
     if (fotoCargando) { try { await fotoCargando; } catch { /* sin foto */ } fotoCargando = null; }
@@ -1220,9 +1296,9 @@ async function agregarRepuesto() {
     const codigo = codigoEscrito && codigoEscrito === codigoEscaneadoValor ? codigoEscrito : normalizarCodigoEscrito(codigoEscrito);
     if (codigo) { $('codigoRepuesto').value = codigo; }
 
-    if (!nombre || isNaN(cantidad) || cantidad < 0 || (!editandoId && cantidad <= 0)) {
-        Swal.fire({ icon: 'error', title: 'Datos incompletos', text: 'El nombre y la cantidad son obligatorios.' }); return;
-    }
+    limpiarCamposFaltantes('cardProducto');
+    const faltan = faltantesProducto();
+    if (faltan.length) { avisarCamposFaltantes(faltan, 'guardar el producto'); return; }
     if (precioVenta > 0 && precioVenta < precioCompra) {
         Swal.fire({ icon: 'info', title: 'Atención', text: 'El precio de venta es menor al de compra; se registrará con pérdida.', timer: 2500, showConfirmButton: false });
     }
@@ -1504,11 +1580,16 @@ function renderInventario() {
 
 // ---------- Servicios ----------
 function agregarServicio() {
-    const nombre = $('nombreServicio').value.trim();
-    const precio = parseFloat($('precioServicio').value);
-    if (!nombre || isNaN(precio) || precio <= 0) {
-        Swal.fire({ icon: 'error', title: 'Datos inválidos', text: 'Ingrese el nombre del servicio y un precio de venta válido.' }); return;
-    }
+    limpiarCamposFaltantes('cardServicio');
+    const nomEl = $('nombreServicio'), preEl = $('precioServicio');
+    const faltan = [];
+    if (!String(nomEl.value || '').trim()) faltan.push({ el: nomEl, etiqueta: 'Nombre del servicio', motivo: 'vacío' });
+    const pv = String(preEl.value || '').trim();
+    if (!pv) faltan.push({ el: preEl, etiqueta: 'Precio de venta', motivo: 'vacío' });
+    else if (!(Number(pv) > 0)) faltan.push({ el: preEl, etiqueta: 'Precio de venta', motivo: 'en cero (debe ser mayor a 0)' });
+    if (faltan.length) { avisarCamposFaltantes(faltan, 'guardar el servicio'); return; }
+    const nombre = nomEl.value.trim();
+    const precio = parseFloat(preEl.value);
     servicios.push({ id: uid('SERV'), nombre, precio });
     mov('stock', `Servicio creado: "${nombre}" a ${bs(precio)}`, precio);
     persistir(); render(); toast('success', 'Servicio guardado');
