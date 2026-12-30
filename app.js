@@ -1609,7 +1609,8 @@ function filaPickerHTML(p, numero, handler, esServicio) {
     const dscto = esServicio ? 0 : Math.min(total, Math.max(0, Number(p.descuento) || 0));
     const importe = Math.max(0, total - dscto);
     const marca = esServicio ? 'Servicio' : (p.marca || '—');
-    return `<tr class="picker-row${sinStock ? ' agotado' : ''}" onclick="${handler}('${p.id}')">`
+    // En celular, Dscto. e Importe solo se dibujan si hay descuento real.
+    return `<tr class="picker-row${sinStock ? ' agotado' : ''}${dscto > 0 ? '' : ' picker-sin-desc'}" onclick="${handler}('${p.id}')">`
         + `<td class="num">${numero}</td>`
         + `<td class="picker-codigo">${esc(p.codigo || '—')}</td>`
         + `<td class="picker-nombre">${esc(p.nombre)}</td>`
@@ -1621,6 +1622,10 @@ function filaPickerHTML(p, numero, handler, esServicio) {
         + `<td data-label="Dscto." class="num">${bs(dscto)}</td>`
         + `<td data-label="Importe" class="num picker-importe">${bs(importe)}</td>`
         + `<td class="picker-add-cell"><button type="button" class="picker-add" title="Agregar" aria-label="Agregar ${esc(p.nombre)}" onclick="event.stopPropagation();${handler}('${p.id}')">${ic('plus')}</button></td>`
+        // Celda solo para la tarjeta del celular: código · U.M. · marca en una
+        // línea; en la tabla de escritorio queda oculta (display:none).
+        + `<td class="picker-meta"><span class="picker-meta-cod">${esc(p.codigo || '—')}</span>`
+        + `${p.unidad ? ` · ${esc(p.unidad)}` : ''}${marca ? ` · ${esc(marca)}` : ''}</td>`
         + `</tr>`;
 }
 

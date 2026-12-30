@@ -1309,6 +1309,8 @@ body {
 .picker-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .picker-table .picker-codigo { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11px; white-space: nowrap; }
 .picker-table td:nth-child(4) { white-space: nowrap; }
+/* Celda que solo existe para la tarjeta del celular (código · U.M. · marca). */
+.picker-table td.picker-meta { display: none; }
 .picker-table .picker-precio { font-weight: 700; }
 .picker-table .picker-importe { font-weight: 700; }
 .picker-row { cursor: pointer; }
@@ -1350,17 +1352,33 @@ body {
 .stack-layout { display: flex; flex-direction: column; }
 .stack-layout .card { min-width: 0; }
 
-/* Escáner slim: título y etiqueta a la izquierda, input + acción y el botón de
-   cámara en la misma fila cuando el ancho lo permite. */
-.scan-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.scan-bar .card-head { margin: 0; flex: none; }
-.scan-bar .lbl { margin: 0; flex: none; }
-.scan-inline { flex: 1 1 260px; min-width: 0; margin: 0; }
-.scan-camera-btn { flex: none; }
+/* Escáner slim: bloque de título (título + etiqueta apilados) a la izquierda,
+   input + acción en el medio y el botón de cámara a la derecha, todos los
+   controles a 44px y centrados sobre el mismo eje. */
+.scan-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.scan-title { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; flex: 0 1 272px; min-width: 0; }
+.scan-title .card-head { margin: 0; }
+.scan-title .ct { min-width: 0; }
+.scan-mode-label { margin: 0; font-size: 12px; line-height: 1.35; font-weight: 500; color: var(--muted); }
+.scan-inline { display: flex; align-items: center; gap: 12px; flex: 1 1 260px; min-width: 0; margin: 0; }
+.scan-camera-btn { flex: none; height: 44px; white-space: nowrap; }
 
-/* Escáner: el input absorbe el espacio y el botón conserva su ancho natural. */
-#inputBarra, #pfScan { flex: 1 1 auto; min-width: 0; }
-.scan-card .inline .btn-fit { flex: none; }
+/* Escáner: el input absorbe el espacio; input y botones comparten altura y
+   eje (sin los márgenes inferiores genéricos de formulario). */
+#inputBarra, #pfScan { flex: 1 1 auto; min-width: 0; height: 44px; margin-bottom: 0; }
+.scan-card .inline .btn-fit { flex: none; height: 44px; margin-bottom: 0; }
+
+/* Escritorio ≥1025px: una sola fila, sin wrap. */
+@media (min-width: 1025px) {
+    .scan-bar { flex-wrap: nowrap; }
+    .scan-title { flex: 0 0 272px; }
+}
+
+/* Tableta 761-1024px: título en su propia fila; controles en la segunda. */
+@media (min-width: 901px) and (max-width: 1024px) {
+    .scan-title { flex: 1 1 100%; }
+    .scan-inline { flex: 1 1 auto; }
+}
 
 /* Tablas compactas: código en monoespaciada con corte, producto con wrap. */
 #view-ventas .table-wrap { min-width: 0; }
@@ -1380,20 +1398,23 @@ body {
     #view-ventas .table { min-width: 700px; }
 }
 
-/* ================= VENTAS/PROFORMAS EN CELULAR: tablas como tarjetas =================
-   ≤760px las tablas de 10-11 columnas son ilegibles (montos partidos por
-   carácter, «+» cortado): cada fila pasa a tarjeta apilada sin scroll
-   horizontal. ≥761px no cambia nada: rigen las tablas de escritorio. */
-@media (max-width: 760px) {
+/* ================= VENTAS/PROFORMAS EN CELULAR Y TABLETA: tablas como tarjetas =================
+   ≤900px las tablas de 10-11 columnas son ilegibles (a 768px el código se
+   monta sobre el nombre y los montos se parten en dos líneas): cada fila pasa
+   a tarjeta apilada sin scroll horizontal. ≥901px no cambia nada: rigen las
+   tablas de escritorio (verificado en captura a 900px). */
+@media (max-width: 900px) {
     /* Escáner: input a todo ancho; Buscar y cámara 50/50 en la fila siguiente.
        display:contents deja los hijos de .scan-inline como ítems de .scan-bar. */
     .scan-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
-    .scan-bar .card-head { grid-column: 1 / -1; }
-    .scan-bar .lbl { grid-column: 1 / -1; }
+    .scan-title { grid-column: 1 / -1; flex: none; }
     .scan-inline { display: contents; }
-    .scan-inline input { grid-column: 1 / -1; min-width: 0; min-height: 44px; }
-    .scan-bar .scan-inline .btn-fit { grid-column: 1; width: 100%; margin-bottom: 0; min-height: 44px; justify-content: center; }
-    .scan-camera-btn { grid-column: 2; width: 100%; min-height: 44px; justify-content: center; }
+    .scan-inline input { grid-column: 1 / -1; min-width: 0; height: 44px; min-height: 44px; margin-bottom: 0; }
+    .scan-bar .scan-inline .btn-fit { grid-column: 1; width: 100%; height: 44px; min-height: 44px; margin-bottom: 0; justify-content: center; }
+    /* Cámara 50/50: fuente, padding e ícono reducidos para que el texto
+       completo entre sin recorte en 360px. */
+    .scan-camera-btn { grid-column: 2; width: 100%; min-width: 0; height: 44px; min-height: 44px; justify-content: center; white-space: nowrap; font-size: 12px; padding: 8px 6px; gap: 5px; }
+    .scan-camera-btn .ic { width: 14px; height: 14px; flex: none; }
 
     /* Contenedores: sin scroll interno ni borde de tabla; la tarjeta es la fila. */
     #view-ventas .table-wrap, #view-proformas .table-wrap,
@@ -1431,36 +1452,70 @@ body {
         letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
     }
 
-    /* Picker: Nº+Código y «+» arriba; nombre; U.M./Marca/Cant.;
-       Precio/Total y Dscto./Importe en 2×2 (a 360px «Bs 2.600,00» no entra
-       en 4 mini-columnas sin partirse: verificado en captura). */
-    .picker-table .picker-row {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        grid-template-areas:
-            "num code code add"
-            "name name name name"
-            "um marca marca cant"
-            "precio precio total total"
-            "dscto dscto importe importe";
+    /* Picker (lista de productos): tarjeta en tres bloques limpios —
+       nombre + «+» / código · U.M. · marca / Cant. · Precio · Total — y una
+       franja final con Dscto. e Importe solo cuando hay descuento. */
+    .picker-table .picker-row { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+    /* 1) Identidad: nombre en negrita y el botón de agregar a la derecha. */
+    .picker-table .picker-row td:nth-child(1) { display: none; }   /* Nº: no aporta en la tarjeta */
+    .picker-table .picker-row td:nth-child(3) {
+        grid-column: 1 / span 5; grid-row: 1; align-self: center;
+        font-size: 15px; font-weight: 700; line-height: 1.25; overflow-wrap: break-word;
     }
-    .picker-table td:nth-child(1) { grid-area: num; align-self: center; font-weight: 600; }
-    .picker-table td:nth-child(1)::before { content: "# "; color: var(--muted); font-size: 11px; }
-    .picker-table td:nth-child(2) {
-        grid-area: code; align-self: center; white-space: nowrap;
-        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11.5px;
+    .picker-table .picker-row td:nth-child(11) {
+        grid-column: 6; grid-row: 1; justify-self: end; align-self: center;
     }
-    .picker-table td:nth-child(3) { grid-area: name; font-size: 15px; font-weight: 700; overflow-wrap: break-word; }
-    .picker-table td:nth-child(4) { grid-area: um; }
-    .picker-table td:nth-child(5) { grid-area: marca; }
-    .picker-table td:nth-child(6) { grid-area: cant; }
-    .picker-table td:nth-child(7) { grid-area: precio; }
-    .picker-table td:nth-child(8) { grid-area: total; }
-    .picker-table td:nth-child(9) { grid-area: dscto; }
-    .picker-table td:nth-child(10) { grid-area: importe; }
-    .picker-table td:nth-child(4), .picker-table td:nth-child(5), .picker-table td:nth-child(6),
-    .picker-table td:nth-child(7), .picker-table td:nth-child(8), .picker-table td:nth-child(9),
-    .picker-table td:nth-child(10) { font-size: 12.5px; white-space: nowrap; }
-    .picker-table td:nth-child(11) { grid-area: add; justify-self: end; align-self: center; }
+
+    /* 2) Meta: una sola línea gris con código · U.M. · marca (celda
+       .picker-meta); las celdas sueltas son solo para la tabla de escritorio. */
+    .picker-table .picker-row td:nth-child(2),
+    .picker-table .picker-row td:nth-child(4),
+    .picker-table .picker-row td:nth-child(5) { display: none; }
+    .picker-table .picker-row td.picker-meta {
+        display: block; grid-column: 1 / span 6; grid-row: 2; align-self: center;
+        padding: 0 4px; color: var(--muted); font-size: 11.5px; line-height: 1.4;
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .picker-table .picker-row td.picker-meta .picker-meta-cod {
+        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    }
+
+    /* 3) Cifras: etiqueta tiny arriba, valor debajo; Total en negrita a la derecha. */
+    .picker-table .picker-row td:nth-child(6),
+    .picker-table .picker-row td:nth-child(7),
+    .picker-table .picker-row td:nth-child(8),
+    .picker-table .picker-row td:nth-child(9),
+    .picker-table .picker-row td:nth-child(10) {
+        display: flex; flex-direction: column; gap: 1px; align-self: start;
+        font-size: 12.5px; white-space: nowrap;
+    }
+    .picker-table .picker-row td:nth-child(6) { grid-column: 1 / span 2; grid-row: 3; }
+    .picker-table .picker-row td:nth-child(7) { grid-column: 3 / span 2; grid-row: 3; }
+    .picker-table .picker-row td:nth-child(8) {
+        grid-column: 5 / span 2; grid-row: 3; align-items: flex-end; font-weight: 700;
+    }
+    .picker-table .picker-row td:nth-child(9) { grid-column: 1 / span 3; grid-row: 4; }
+    .picker-table .picker-row td:nth-child(10) {
+        grid-column: 4 / span 3; grid-row: 4; align-items: flex-end;
+        color: var(--petrol); font-weight: 700;
+    }
+
+    /* La etiqueta de data-label solo se dibuja en las cifras (no en el código). */
+    .picker-table .picker-row td::before { content: none; }
+    .picker-table .picker-row td:nth-child(n+6):nth-child(-n+10)::before {
+        content: attr(data-label); font-size: 9.5px; font-weight: 600;
+        letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+    }
+    /* Sin descuento, Dscto. e Importe repiten el Total: se ocultan. */
+    .picker-table .picker-row.picker-sin-desc td:nth-child(9),
+    .picker-table .picker-row.picker-sin-desc td:nth-child(10) { display: none; }
+    /* Con descuento, la franja final se separa con una línea punteada. */
+    .picker-table .picker-row:not(.picker-sin-desc) td:nth-child(9),
+    .picker-table .picker-row:not(.picker-sin-desc) td:nth-child(10) {
+        border-top: 1px dashed var(--line); padding-top: 7px; margin-top: 1px;
+    }
+
     .picker-table .picker-add { width: 44px; height: 44px; }
     .picker-table .picker-add .ic { width: 18px; height: 18px; }
 

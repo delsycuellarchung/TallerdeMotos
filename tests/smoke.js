@@ -815,7 +815,7 @@ function leerZip(buf) {
         t.renderProductosProforma();
         const lista = document.getElementById('listaProductosProforma');
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 1 de 2/);
-        assert.equal((lista.innerHTML.match(/class="picker-row( agotado)?"/g) || []).length, 5, 'muestra 5 por página');
+        assert.equal((lista.innerHTML.match(/class="picker-row[^"]*"/g) || []).length, 5, 'muestra 5 por página');
         assert.match(lista.innerHTML, /picker-codigo">C1<\/td>/);
         assert.match(lista.innerHTML, /<td data-label="Marca">Yamaha<\/td>/);
         assert.match(lista.innerHTML, /<td data-label="U\.M\.">u\.<\/td>/);
@@ -957,7 +957,7 @@ function leerZip(buf) {
         const lista = document.getElementById('listaProductosVenta');
         // 12 productos → 3 páginas de 5.
         assert.match(document.getElementById('paginacionVenta').innerHTML, /Página 1 de 3/);
-        assert.equal((lista.innerHTML.match(/class="picker-row( agotado)?"/g) || []).length, 5, 'muestra 5 productos');
+        assert.equal((lista.innerHTML.match(/class="picker-row[^"]*"/g) || []).length, 5, 'muestra 5 productos');
         assert.match(lista.innerHTML, /Producto 1/);
         assert.doesNotMatch(lista.innerHTML, /Producto 6/);
         // Cada fila muestra todos los campos: código, marca, U.M., Cant., Precio, Total, Dscto. e Importe.
@@ -977,7 +977,7 @@ function leerZip(buf) {
         // Última página: los 2 que quedan.
         t.cambiarPaginaVenta(3);
         assert.match(document.getElementById('paginacionVenta').innerHTML, /Página 3 de 3/);
-        assert.equal((lista.innerHTML.match(/class="picker-row( agotado)?"/g) || []).length, 2);
+        assert.equal((lista.innerHTML.match(/class="picker-row[^"]*"/g) || []).length, 2);
 
         // Tocar un producto lo suma al carrito.
         t.agregarProductoVenta('P1');

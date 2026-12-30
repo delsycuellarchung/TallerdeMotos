@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css?v=16">
+    <link rel="stylesheet" href="style.css?v=19">
     <script src="vendor/html5-qrcode.min.js" type="text/javascript" onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode'"></script>
     <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'"></script>
     <script src="vendor/sweetalert2.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/sweetalert2@11'"></script>
@@ -418,7 +418,10 @@
             <div class="stack-layout">
                     <div class="card card-brass scan-card">
                         <div class="scan-bar">
-                            <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escáner de código de barras</h3></div>
+                            <div class="scan-title">
+                                <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escáner de código de barras</h3></div>
+                                <label class="lbl scan-mode-label" id="etiquetaModoLector">Lector USB o ingreso manual</label>
+                            </div>
                             <div class="inline scan-inline">
                                 <input type="text" id="inputBarra" placeholder="Escanee el código y Enter" autocomplete="off">
                                 <button class="btn btn-primary btn-fit" onclick="enviarCodigoManual()">Buscar</button>
@@ -624,7 +627,10 @@
             <div class="stack-layout">
                     <div class="card card-brass scan-card">
                         <div class="scan-bar">
-                            <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escanear producto</h3></div>
+                            <div class="scan-title">
+                                <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escanear producto</h3></div>
+                                <label class="lbl scan-mode-label" id="etiquetaModoProforma">Lector USB o ingreso manual</label>
+                            </div>
                             <div class="inline scan-inline">
                                 <input type="text" id="pfScan" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
                                 <button class="btn btn-primary btn-fit" onclick="escanearAProforma()">Añadir</button>
@@ -805,6 +811,6 @@
     </div>
 </div>
 
-<script src="app.js?v=37"></script>
+<script src="app.js?v=38"></script>
 </body>
 </html>
