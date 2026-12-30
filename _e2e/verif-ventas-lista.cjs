@@ -48,7 +48,7 @@ function crearHarness() {
         inventario = Array.from({length:12}, (_,i)=>({
           id:'P'+(i+1), nombre:'Producto '+(i+1), cantidadActual: 10 - i, unidad:'PZA',
           precioCompra: 10, precioVenta: 20 + i, categoria:'Mecánica', ubicacion:'Estante '+(i+1),
-          codigo:'78000000000'+(10+i), marca:'NGK', foto:''
+          codigo:'78000000000'+(10+i), marca:'NGK', descuento: 2, foto:''
         }));
         render(); irA('ventas'); return 1; })()`);
     await sleep(400);

@@ -1423,6 +1423,8 @@ function renderInventario() {
                     </div>
                     <div class="item-prices">
                         <span class="price-flow"><span class="from">${bs(p.precioCompra)}</span><span class="arrow">${ic('arrow')}</span><span class="lbl">Venta</span><span class="to">${bs(p.precioVenta)}</span></span>
+                        <span class="price-flow"><span class="lbl">Costo total</span><span class="to">${bs((Number(p.cantidadActual) || 0) * (Number(p.precioCompra) || 0))}</span></span>
+                        <span class="price-flow"><span class="lbl">Descuento</span><span class="to">${bs(Math.max(0, Number(p.descuento) || 0))}</span></span>
                         <span class="price-flow"><span class="lbl">Importe</span><span class="to">${bs(Math.max(0, (Number(p.cantidadActual) || 0) * (Number(p.precioVenta) || 0) - (Number(p.descuento) || 0)))}</span></span>
                     </div>
                 </div>
@@ -1554,7 +1556,12 @@ function recalcularImporteProducto(p) {
 // Datos que se muestran en cada fila de las listas de productos (Ventas y
 // Proformas): los mismos que salen en la proforma impresa.
 function detalleProductoLista(p) {
-    return `Cód. ${esc(p.codigo || '—')} · Marca ${esc(p.marca || '—')} · U.M. ${esc(p.unidad || '—')} · Stock ${p.cantidadActual}`;
+    const cant = Number(p.cantidadActual) || 0;
+    const pc = Number(p.precioCompra) || 0;
+    const pv = Number(p.precioVenta) || 0;
+    const desc = Math.min(cant * pv, Math.max(0, Number(p.descuento) || 0));
+    return `Cód. ${esc(p.codigo || '—')} · Marca ${esc(p.marca || '—')} · U.M. ${esc(p.unidad || '—')}`
+        + `<br>Stock ${cant} · Costo total ${bs(cant * pc)} · Descuento ${bs(desc)} · Importe ${bs(Math.max(0, cant * pv - desc))}`;
 }
 
 // ---------- Lista de productos en Ventas ----------
@@ -2149,12 +2156,6 @@ function totalesCarritoVenta() {
     const descuento = Math.min(subtotal, descLineas + descuentoPctMonto);
     return { subtotal, descuento, descuentoPct, descuentoTipo: porPct ? 'porcentaje' : 'monto', total: subtotal - descuento };
 }
-// Datos del producto que se ven en la fila del carrito (los mismos de la proforma).
-function detalleLineaVenta(l) {
-    if (l.esServicio) return 'Servicio / mano de obra';
-    return `Cód. ${esc(l.codigo || '—')} · Marca ${esc(l.marca || '—')} · U.M. ${esc(l.unidad || '—')}`;
-}
-
 function renderLineasVenta() {
     const tbody = $('tablaLineasVenta');
     if (!tbody) return;

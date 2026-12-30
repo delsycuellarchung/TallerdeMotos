@@ -310,13 +310,15 @@ function leerZip(buf) {
         document.getElementById('descuentoProducto').value = '0';
         t.calcMargenForm();
 
-        // La tarjeta del inventario muestra el importe y los datos del producto.
-        t.inventario.push({ id: 'P1', nombre: 'Filtro', cantidadActual: 2, precioCompra: 10, precioVenta: 25, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C1', marca: 'NGK', codigoInterno: 'REP-1', foto: '' });
+        // La tarjeta del inventario muestra todos los campos del producto.
+        t.inventario.push({ id: 'P1', nombre: 'Filtro', cantidadActual: 2, precioCompra: 10, precioVenta: 25, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C1', marca: 'NGK', codigoInterno: 'REP-1', descuento: 5, foto: '' });
         t.renderInventario();
         const html = document.getElementById('listaInventario').innerHTML;
         assert.match(html, /Marca NGK/);
         assert.match(html, /Cód\. interno REP-1/);
-        assert.match(html, /Importe<\/span><span class="to">Bs 50/);
+        assert.match(html, /Costo total<\/span><span class="to">Bs 20/);
+        assert.match(html, /Descuento<\/span><span class="to">Bs 5/);
+        assert.match(html, /Importe<\/span><span class="to">Bs 45/);
     });
 
     await test('registro de producto: guarda costo total, descuento e importe (y aplica el descuento por defecto)', async () => {
@@ -791,7 +793,8 @@ function leerZip(buf) {
         const lista = document.getElementById('listaProductosProforma');
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 1 de 2/);
         assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 5, 'muestra 5 por página');
-        assert.match(lista.innerHTML, /Cód. C1 · Marca Yamaha · U.M. u. · Stock 5/);
+        assert.match(lista.innerHTML, /Cód. C1 · Marca Yamaha · U.M. u./);
+        assert.match(lista.innerHTML, /Stock 5 · Costo total Bs 15,00 · Descuento Bs 0,00 · Importe Bs 50,00/);
 
         t.cambiarPaginaProforma(2);
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 2 de 2/);
@@ -929,7 +932,8 @@ function leerZip(buf) {
         assert.match(lista.innerHTML, /Producto 1/);
         assert.doesNotMatch(lista.innerHTML, /Producto 6/);
         // Cada fila muestra los datos de la proforma: código, marca, U.M. y stock.
-        assert.match(lista.innerHTML, /Cód. C1 · Marca NGK · U.M. u. · Stock 10/);
+        assert.match(lista.innerHTML, /Cód. C1 · Marca NGK · U.M. u./);
+        assert.match(lista.innerHTML, /Stock 10 · Costo total Bs 50,00 · Descuento Bs 0,00 · Importe Bs 80,00/);
 
         // Página 2: los siguientes 5.
         t.cambiarPaginaVenta(2);
