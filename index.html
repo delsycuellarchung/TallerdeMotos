@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css?v=10">
+    <link rel="stylesheet" href="style.css?v=11">
     <script src="vendor/html5-qrcode.min.js" type="text/javascript" onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode'"></script>
     <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'"></script>
     <script src="vendor/sweetalert2.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/sweetalert2@11'"></script>
@@ -421,7 +421,7 @@
 
                         <label class="lbl" id="etiquetaModoLector">Lector USB o ingreso manual</label>
                         <div class="inline">
-                            <input type="text" id="inputBarra" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
+                            <input type="text" id="inputBarra" placeholder="Escanee el código y Enter" autocomplete="off">
                             <button class="btn btn-primary btn-fit" onclick="enviarCodigoManual()">Buscar</button>
                         </div>
                         <div id="scanEstado" class="scan-estado" aria-live="polite" style="display:none"></div>
@@ -810,6 +810,6 @@
     </div>
 </div>
 
-<script src="app.js?v=32"></script>
+<script src="app.js?v=33"></script>
 </body>
 </html>
