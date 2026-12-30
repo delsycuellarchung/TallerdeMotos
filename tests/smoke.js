@@ -731,6 +731,32 @@ function leerZip(buf) {
         assert.doesNotMatch(html, /agregarTrabajoTrabajador/, 'solo se registra trabajo en el panel de Registrar trabajo');
     });
 
+    await test('trabajos: el formulario elige entre los empleados ya registrados', () => {
+        const { t, elements, document } = boot();
+        t.trabajadores.push({ id: 'EMP-1', nombre: 'José Pérez' }, { id: 'EMP-2', nombre: 'Ana Ruiz' });
+        t.renderTrabajos();
+        const html = elements.get('trabEmpleado').innerHTML;
+        assert.match(html, /<option value="José Pérez">José Pérez<\/option>/);
+        assert.match(html, /<option value="Ana Ruiz">Ana Ruiz<\/option>/);
+        assert.match(html, /Seleccione un empleado/);
+
+        // Registrar con el empleado elegido en la lista.
+        const campo = id => document.getElementById(id);
+        campo('trabEmpleado').value = 'Ana Ruiz';
+        campo('trabDescripcion').value = 'Cambio de aceite';
+        campo('trabCosto').value = '100';
+        campo('trabEstado').value = 'Pendiente';
+        campo('trabPct').value = '30';
+        t.registrarTrabajo();
+        assert.equal(t.trabajos.length, 1);
+        assert.equal(t.trabajos[0].empleado, 'Ana Ruiz');
+
+        // Sin empleados registrados, el selector lo avisa.
+        const vacio = boot();
+        vacio.t.renderTrabajos();
+        assert.match(vacio.elements.get('trabEmpleado').innerHTML, /Sin empleados registrados/);
+    });
+
     await test('trabajos: el estado Adelanto está disponible y se puede cambiar', () => {
         const { t, elements } = boot();
         t.trabajadores.push({ id: 'EMP-1', nombre: 'José Pérez' });

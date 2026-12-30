@@ -2471,7 +2471,16 @@ async function eliminarTrabajador(id) {
 }
 
 function renderTrabajos() {
-    $('listaEmpleados').innerHTML = trabajadores.map(t => `<option value="${esc(t.nombre)}">`).join('');
+    // El formulario de trabajo elige entre los empleados ya registrados.
+    const selEmp = $('trabEmpleado');
+    if (selEmp) {
+        const actualEmp = selEmp.value;
+        selEmp.innerHTML = trabajadores.length
+            ? '<option value="">— Seleccione un empleado —</option>'
+                + trabajadores.map(t => `<option value="${esc(t.nombre)}">${esc(t.nombre)}</option>`).join('')
+            : '<option value="">(Sin empleados registrados)</option>';
+        if (actualEmp && [...selEmp.options].some(o => o.value === actualEmp)) selEmp.value = actualEmp;
+    }
     const selVenta = $('trabVenta');
     if (selVenta) {
         const actual = selVenta.value;

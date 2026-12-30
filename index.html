@@ -583,9 +583,8 @@
                     </div>
                     <form class="form-trabajo" onsubmit="event.preventDefault(); registrarTrabajo()">
                         <label class="campo">Nombre del empleado
-                            <input type="text" id="trabEmpleado" list="listaEmpleados" placeholder="Ej: Juan Pérez" autocomplete="off">
+                            <select id="trabEmpleado"></select>
                         </label>
-                        <datalist id="listaEmpleados"></datalist>
 
                         <label class="campo">Trabajo realizado
                             <input type="text" id="trabDescripcion" placeholder="Ej: Rectificado de cilindro Pulsar 180">
