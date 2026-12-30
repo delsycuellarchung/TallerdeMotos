@@ -4,25 +4,12 @@
    SISTEMA DE GESTIÓN INTEGRAL - TALLER DE MOTOS
    ===================================================== */
 
-// ---------- Claves de almacenamiento ----------
-// La base completa se guarda en una sola clave (escritura atómica). Las claves
-// antiguas se leen una sola vez para migrar datos de versiones anteriores.
-const DB_KEY = 'tallerBD';
-const STOCK_ALERT_KEY = 'stockAlertaDia';
+// ---------- Almacenamiento ----------
+// Los datos del taller viven SOLO en la base de datos (Neon). El navegador no
+// guarda copia: así nunca reaparece un dato viejo desde el caché.
 // Claves compartidas con el login standalone (login/index.html).
 const LOGIN_KEYS = { admin: 'tm_login_admin_v1', sesion: 'tm_login_session_v1' };
-const K = {
-    inv: 'inventarioMotos',
-    serv: 'serviciosMotos',
-    ventas: 'ventasMotos',
-    gastos: 'gastosMotos',
-    trab: 'trabajosEmpleados',
-    trabajadores: 'trabajadoresMotos',
-    hist: 'historialMotosV2',
-    prof: 'proformasMotos',
-    cli: 'clientesMotos',
-    cfg: 'configMotos'
-};
+let alertaStockDia = '';   // recuerda el aviso de agotados durante la sesión (en memoria)
 const DEFAULT_CFG = { nombre: 'Taller de Motos Favio', propietario: '', direccion: '', telefono: '', ci: '', nit: '', proformaN: 0, tamanoImpresion: '80mm' };
 // Datos del taller: se cargan una sola vez si la configuración todavía está vacía.
 const CFG_INICIAL = {
@@ -30,7 +17,7 @@ const CFG_INICIAL = {
     propietario: 'Fabio Pinto Talamas',
     direccion: 'Av. 23 de Diciembre, Calle Santa Cruz',
     ci: '8985629',
-    nit: '8085629015'
+    nit: '8985629015'
 };
 const comoArray = v => Array.isArray(v) ? v : [];
 
@@ -78,16 +65,6 @@ const pad = (n, l) => String(n).padStart(l, '0');
 const ic = (n, c = '') => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const sum = (arr, fn) => arr.reduce((t, x) => t + fn(x), 0);
 
-function load(key, def) {
-    try { const v = JSON.parse(localStorage.getItem(key)); return v ?? def; } catch { return def; }
-}
-function save(key, val) {
-    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
-    catch {
-        Swal.fire({ icon: 'error', title: 'Almacenamiento lleno', text: 'No se pudo guardar. Exporte un respaldo y elimine fotos pesadas.' });
-        return false;
-    }
-}
 function toast(icon, title, ms = 1800) {
     Swal.fire({ icon, title, toast: true, position: 'top-end', timer: ms, showConfirmButton: false, timerProgressBar: true });
 }
@@ -107,7 +84,8 @@ function normalizarInventario(lista) {
         precioCompra: p.precioCompra ?? p.precio ?? 0,
         precioVenta: p.precioVenta ?? p.precio ?? 0,
         codigo: p.codigo || '',
-        foto: (typeof p.foto === 'string' && /^data:image\//.test(p.foto)) ? p.foto : '',
+        // La foto puede venir como data URL local o como URL pública de Object Storage.
+        foto: (typeof p.foto === 'string' && (/^data:image\//i.test(p.foto) || /^https?:\/\//i.test(p.foto))) ? p.foto : '',
         ubicacion: p.ubicacion || 'Sin asignar',
         categoria: p.categoria || 'Mecánica',
         unidad: p.unidad || 'u.'
@@ -118,20 +96,11 @@ function normalizarTrabajadores(lista) {
         .map(t => ({ id: (t && t.id) || uid('EMP'), nombre: String((t && t.nombre) || '').trim() }))
         .filter(t => t.nombre);
 }
+// El estado arranca vacío: se carga siempre desde la base de datos.
 function cargarEstado() {
-    const db = load(DB_KEY, null);
-    if (db && typeof db === 'object' && Array.isArray(db.inventario)) return db;
     return {
-        inventario: load(K.inv, []),
-        servicios: load(K.serv, []),
-        ventas: load(K.ventas, []),
-        gastos: load(K.gastos, []),
-        trabajos: load(K.trab, []),
-        trabajadores: load(K.trabajadores, []),
-        historial: load(K.hist, []),
-        proformas: load(K.prof, []),
-        clientes: load(K.cli, []),
-        cfg: load(K.cfg, {})
+        inventario: [], servicios: [], ventas: [], gastos: [], trabajos: [],
+        trabajadores: [], historial: [], proformas: [], clientes: [], cfg: {}
     };
 }
 
@@ -145,6 +114,8 @@ let trabajos = comoArray(estadoInicial.trabajos);
 let trabajadores = normalizarTrabajadores(estadoInicial.trabajadores);
 let historial = comoArray(estadoInicial.historial);
 let proformas = comoArray(estadoInicial.proformas);
+// Proforma que se está cargando (se guarda en la base para no perderla al cerrar la app).
+let borradorProforma = (estadoInicial.borradorProforma && typeof estadoInicial.borradorProforma === 'object') ? estadoInicial.borradorProforma : {};
 let clientes = comoArray(estadoInicial.clientes);
 let cfg = Object.assign({ ...DEFAULT_CFG }, estadoInicial.cfg && typeof estadoInicial.cfg === 'object' ? estadoInicial.cfg : {});
 if (!cfg.direccion && !cfg.ci && !cfg.nit) {
@@ -168,7 +139,7 @@ if (!cfg.direccion && !cfg.ci && !cfg.nit) {
             cambio = true;
         }
     });
-    if (cambio || !load(DB_KEY, null)) persistir();
+    if (cambio) persistir();
 }
 
 let vistaActual = 'panel';
@@ -201,13 +172,25 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); enviarCodigoManual(); }
     });
     $('inputBarra').addEventListener('input', alEscribirCodigo);
-    // (El campo de escaneo de proformas se quitó de la pantalla.)
+    // Campo de escaneo de la proforma (pistola o ingreso manual).
+    const pfScanInit = $('pfScan');
+    if (pfScanInit) {
+        pfScanInit.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); escanearAProforma(); }
+        });
+        pfScanInit.addEventListener('input', alEscribirCodigoProforma);
+    }
     // Lector físico: captura el escaneo aunque el foco no esté en el campo (solo en Ventas).
     // En fase de captura: así los avisos de SweetAlert (que cortan la propagación del teclado)
     // no se comen la lectura del lector.
     document.addEventListener('keydown', capturarEscaneoGlobal, true);
     if ($('buscadorRepuestos')) $('buscadorRepuestos').addEventListener('input', alEscribirBuscador);
     $('codigoRepuesto').addEventListener('input', () => { actualizarVistaCodigo(); terminarPistola(); });
+    // La proforma en curso se guarda sola en la base mientras se escribe.
+    CAMPOS_BORRADOR_PF.forEach(id => {
+        const el = $(id);
+        if (el && typeof el.addEventListener === 'function') el.addEventListener('input', programarGuardadoBorrador);
+    });
     pintarModoEscaneo();
     $('codigoRepuesto').addEventListener('keydown', e => {
         // La pistola cierra con Enter (o Tab): se da la lectura por terminada
@@ -224,6 +207,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
     $('codigoRepuesto').addEventListener('blur', () => { pistolaEnCurso = false; });
+    restaurarBorradorProforma();
     render();
     actualizarVistaCodigo();
     calcSplitTrabajo();
@@ -247,27 +231,9 @@ document.addEventListener('DOMContentLoaded', () => {
     // Al volver a la pestaña se refresca al instante.
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('focus', revisarCambiosRemotos);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarCambiosRemotos(); });
-    // Sincroniza cambios hechos desde otra pestaña del mismo navegador.
-    window.addEventListener('storage', e => {
-        if (e.key !== DB_KEY || !e.newValue) return;
-        try {
-            const db = JSON.parse(e.newValue);
-            if (!db || !Array.isArray(db.inventario)) return;
-            inventario = normalizarInventario(db.inventario);
-            servicios = comoArray(db.servicios);
-            ventas = comoArray(db.ventas);
-            gastos = comoArray(db.gastos);
-            trabajos = comoArray(db.trabajos);
-            trabajadores = normalizarTrabajadores(db.trabajadores);
-            historial = comoArray(db.historial);
-            proformas = comoArray(db.proformas);
-            clientes = comoArray(db.clientes);
-            cfg = Object.assign({ ...DEFAULT_CFG }, db.cfg && typeof db.cfg === 'object' ? db.cfg : {});
-            cargarDatosTaller();
-            render();
-            calcSplitTrabajo();
-        } catch { /* datos inválidos de otra pestaña */ }
-    });
+    // Al cerrar o cambiar de pestaña se manda de inmediato lo que quedó pendiente.
+    window.addEventListener('pagehide', () => { if (cambiosSinGuardar) enviarEstadoNeon(); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && cambiosSinGuardar) enviarEstadoNeon(); });
 });
 
 // =====================================================
@@ -372,6 +338,7 @@ function cerrarMenu() {
 function irA(vista) {
     vistaActual = vista;
     if (vista === 'ventas') { marcarEscaneo(esDispositivoMovil() ? 'Listo para escanear: apuntá la cámara al código.' : 'Listo para escanear: pasá el lector por la etiqueta.'); pintarModoEscaneo(); }
+    if (vista === 'proformas') { marcarEscaneoProforma(esDispositivoMovil() ? 'Listo para escanear: tocá "Escanear con cámara" o apuntá la cámara al código.' : 'Listo para escanear: pasá el lector por la etiqueta o escribí el código.'); pintarModoEscaneo(); }
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + vista));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === vista));
     $('tituloVista').textContent = TITULOS[vista];
@@ -380,17 +347,13 @@ function irA(vista) {
     render();
     window.scrollTo({ top: 0, behavior: 'smooth' });
     if (vista === 'ventas') setTimeout(() => $('inputBarra').focus(), 150);
-    else if (vista === 'proformas') { cargarUsuarios(); }
+    else if (vista === 'proformas') { cargarUsuarios(); autocompletarDatosTallerProforma(); setTimeout(() => { const s = $('pfScan'); if (s) s.focus(); }, 150); }
 }
 
+// Todo cambio se guarda directo en la base de datos (Neon). No se guarda copia local.
 function persistir() {
-    const ok = save(DB_KEY, {
-        version: 2,
-        guardadoEn: new Date().toISOString(),
-        inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, clientes, cfg
-    });
     programarEnvioNeon();
-    return ok;
+    return true;
 }
 
 // =====================================================
@@ -404,7 +367,7 @@ var cambiosSinGuardar = false;   // hay un cambio hecho acá que todavía no est
 var reintentosConflicto = 0;
 
 function estadoActual() {
-    return { version: versionRemota, inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, clientes, cfg };
+    return { version: versionRemota, inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, clientes, cfg, borradorProforma };
 }
 
 // Indicador del encabezado: Guardado / Guardando… / Sin conexión.
@@ -413,11 +376,6 @@ function pintarEstadoGuardado(estado) {
     if (!el) return;
     el.className = 'nav-save ' + estado;
     el.textContent = estado === 'guardando' ? 'Guardando…' : estado === 'error' ? 'Sin conexión — reintentando' : 'Guardado';
-}
-
-function hayDatosLocales() {
-    return (inventario.length + servicios.length + ventas.length + gastos.length + trabajos.length
-        + trabajadores.length + historial.length + proformas.length) > 0;
 }
 
 // Token JWT de Neon Auth para poder leer/guardar en la base.
@@ -441,18 +399,21 @@ async function resolverFoto(valor) {
     const v = String(valor || '');
     if (!v) return '';
     if (!/^data:image\//i.test(v)) return v;
-    if (typeof fetch !== 'function') return '';
+    // Si no se puede subir a Object Storage (sin sesión, sin conexión, error del
+    // servidor) se conserva la foto como data URL: nunca se pierde la imagen que
+    // el usuario agregó. migrarFotosLocales() la reintenta subir después.
+    if (typeof fetch !== 'function') return v;
     try {
         const r = await fetch('api/foto', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
             body: JSON.stringify({ data: v })
         });
-        if (!r.ok) return '';
+        if (!r.ok) return v;
         const j = await r.json();
-        return j && j.url ? j.url : '';
+        return j && j.url ? j.url : v;
     } catch {
-        return '';
+        return v;
     }
 }
 
@@ -474,6 +435,7 @@ async function enviarEstadoNeon() {
     try {
         const r = await fetch('api/estado', {
             method: 'POST',
+            keepalive: true,   // alcanza a salir aunque se cierre la pestaña
             headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
             body: JSON.stringify(estadoActual())
         });
@@ -530,6 +492,9 @@ function programarEnvioNeon() {
 // tiene datos, los sube una vez (migración automática).
 async function cargarEstadoNeon(esConflicto) {
     if (typeof fetch !== 'function') return false;
+    // Si hay cambios locales sin guardar (una venta recién hecha, un producto nuevo),
+    // primero se suben. Así la recarga de la base no pisa lo que hizo el usuario.
+    if (!esConflicto && cambiosSinGuardar) { await enviarEstadoNeon(); return false; }
     try {
         const r = await fetch('api/estado', { cache: 'no-store', headers: await encabezadosAuth() });
         if (!r.ok) { pintarEstadoGuardado('error'); return false; }
@@ -540,18 +505,9 @@ async function cargarEstadoNeon(esConflicto) {
             trabajadores = normalizarTrabajadores(d.trabajadores); historial = comoArray(d.historial);
             proformas = comoArray(d.proformas); clientes = comoArray(d.clientes);
             cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
+            borradorProforma = (d.borradorProforma && typeof d.borradorProforma === 'object') ? d.borradorProforma : {};
             versionRemota = Number(d.version) || 0;
-            save(DB_KEY, { version: 2, guardadoEn: new Date().toISOString(), ...estadoActual() });
-            cargarDatosTaller(); render(); calcSplitTrabajo();
-            return true;
-        }
-        const algoEnBase = !!((d.inventario && d.inventario.length) || (d.servicios && d.servicios.length)
-            || (d.ventas && d.ventas.length) || (d.gastos && d.gastos.length) || (d.trabajos && d.trabajos.length)
-            || (d.trabajadores && d.trabajadores.length) || (d.historial && d.historial.length)
-            || (d.proformas && d.proformas.length));
-        if (!algoEnBase && hayDatosLocales()) {
-            estadoSincronizado = true;
-            await enviarEstadoNeon();
+            cargarDatosTaller(); render(); calcSplitTrabajo(); restaurarBorradorProforma();
             return true;
         }
         inventario = normalizarInventario(d.inventario);
@@ -564,12 +520,13 @@ async function cargarEstadoNeon(esConflicto) {
         proformas = comoArray(d.proformas);
         clientes = comoArray(d.clientes);
         cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
-        save(DB_KEY, { version: 2, guardadoEn: new Date().toISOString(), ...estadoActual() });
+        borradorProforma = (d.borradorProforma && typeof d.borradorProforma === 'object') ? d.borradorProforma : {};
         estadoSincronizado = true;
         versionRemota = Number(d.version) || 0;
         cargarDatosTaller();
         render();
         calcSplitTrabajo();
+        restaurarBorradorProforma();
         migrarFotosLocales();
         return true;
     } catch {
@@ -591,6 +548,7 @@ async function revisarCambiosRemotos() {
 
     // Si la carga inicial no llegó a hacerse (sin sesión al arrancar), se reintenta.
     if (!estadoSincronizado) {
+        if (cambiosSinGuardar) { await enviarEstadoNeon(); return; }
         const ok = await cargarEstadoNeon();
         if (ok && typeof toast === 'function') toast('info', 'Datos del taller cargados');
         return;
@@ -965,7 +923,8 @@ function estadoEscanerDispositivo() {
     const conexionSegura = typeof window === 'undefined' || window.isSecureContext !== false;
     const libreria = typeof Html5Qrcode !== 'undefined';
     if (!movil) {
-        return { tipo: 'pistola', icono: 'barcode', texto: 'En esta computadora se escanea con la pistola lectora (la cámara queda para celulares).' };
+        // En computadora no se muestra aviso: la etiqueta del campo ya dice "Lector USB o ingreso manual".
+        return { tipo: 'pistola', icono: 'barcode', texto: '' };
     }
     if (!libreria) return { tipo: 'aviso', icono: 'alert', texto: 'Este dispositivo no puede usar la cámara: no se cargó el lector.' };
     if (!conexionSegura) return { tipo: 'aviso', icono: 'alert', texto: 'Este dispositivo no puede usar la cámara: hay que abrir el sistema con https.' };
@@ -975,16 +934,19 @@ function estadoEscanerDispositivo() {
 
 function pintarModoEscaneo() {
     const e = estadoEscanerDispositivo();
-    ['modoEscaneoVentas', 'modoEscaneoForm'].forEach(id => {
+    ['modoEscaneoVentas', 'modoEscaneoForm', 'modoEscaneoProforma'].forEach(id => {
         const el = $(id);
         if (!el) return;
+        if (!e.texto) { el.style.display = 'none'; el.innerHTML = ''; return; }
+        el.style.display = '';
         el.className = 'scan-modo ' + e.tipo;
         el.innerHTML = ic(e.icono) + `<span>${esc(e.texto)}</span>`;
     });
-    const etiqueta = $('etiquetaModoLector');
-    if (etiqueta) {
+    ['etiquetaModoLector', 'etiquetaModoProforma'].forEach(id => {
+        const etiqueta = $(id);
+        if (!etiqueta) return;
         etiqueta.textContent = e.tipo === 'camara' ? 'Cámara del celular o ingreso manual' : 'Lector USB o ingreso manual';
-    }
+    });
 }
 
 // Botón Escanear del formulario de producto.
@@ -1122,28 +1084,52 @@ function imprimirEtiquetaForm() {
     imprimirEtiqueta(codigo, nombre, false);
 }
 
+// Devuelve la foto comprimida (data URL JPEG) o '' si no se pudo leer.
+// Siempre resuelve: si el navegador no puede decodificar la imagen (por ejemplo
+// un HEIC de iPhone) avisa en vez de quedarse colgado sin guardar la foto.
 function comprimirImagen(file, max = 360) {
     return new Promise(resolve => {
-        const r = new FileReader();
-        r.onload = e => {
-            const img = new Image();
-            img.onload = () => {
-                const k = Math.min(1, max / Math.max(img.width, img.height));
-                const c = document.createElement('canvas');
-                c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-                c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                resolve(c.toDataURL('image/jpeg', 0.72));
+        let listo = false;
+        const terminar = v => { if (!listo) { listo = true; resolve(v); } };
+        try {
+            const r = new FileReader();
+            r.onerror = () => terminar('');
+            r.onload = e => {
+                const img = new Image();
+                img.onerror = () => terminar('');
+                img.onload = () => {
+                    try {
+                        const k = Math.min(1, max / Math.max(img.width, img.height));
+                        const c = document.createElement('canvas');
+                        c.width = Math.max(1, Math.round(img.width * k));
+                        c.height = Math.max(1, Math.round(img.height * k));
+                        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+                        terminar(c.toDataURL('image/jpeg', 0.72));
+                    } catch { terminar(''); }
+                };
+                img.src = e.target.result;
             };
-            img.src = e.target.result;
-        };
-        r.readAsDataURL(file);
+            r.readAsDataURL(file);
+        } catch { terminar(''); }
+        // Red de seguridad: a los 8 segundos se rinde y avisa.
+        setTimeout(() => terminar(''), 8000);
     });
 }
 async function cargarFoto(input) {
     const f = input.files[0]; if (!f) return;
-    fotoTemp = await comprimirImagen(f);
-    pintarFotoForm();
+    const comprimida = await comprimirImagen(f);
     input.value = '';
+    if (!comprimida) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'No se pudo leer la foto',
+            text: 'Ese formato de imagen no se puede procesar (por ejemplo HEIC de iPhone). Probá con una foto JPG o PNG.',
+            confirmButtonColor: '#0b1f3a'
+        });
+        return;
+    }
+    fotoTemp = comprimida;
+    pintarFotoForm();
 }
 function quitarFoto() { fotoTemp = ''; pintarFotoForm(); }
 function pintarFotoForm() {
@@ -1311,10 +1297,8 @@ function mostrarAlertaStockDiaria() {
     if (typeof Swal.isVisible === 'function' && Swal.isVisible()) return false;
 
     const hoy = hoyISO();
-    try {
-        if (localStorage.getItem(STOCK_ALERT_KEY) === hoy) return false;
-        localStorage.setItem(STOCK_ALERT_KEY, hoy);
-    } catch { /* si el navegador bloquea el almacenamiento, se muestra igual */ }
+    if (alertaStockDia === hoy) return false;
+    alertaStockDia = hoy;
 
     const filas = sinStock.map((p, i) => `
         <div class="stock-alert-row" style="--i:${i}">
@@ -1727,7 +1711,7 @@ function renderVentas() {
             <td><b>${esc(v.nombre)}</b>${v.cliente ? `<br><small style="color:var(--muted)">${esc(v.cliente)}</small>` : ''}</td>
             <td class="num">${v.cantidad} ${esc(v.unidad)}</td>
             <td class="num">${bs(v.precioUnit)}</td>
-            <td class="num"><b>${bs(v.total)}</b>${v.descuentoMonto ? `<br><small style="color:var(--muted)">-${bs(v.descuentoMonto)}${v.descuentoTipo === 'porcentaje' && v.descuento != null ? ` (${Math.min(100, Math.max(0, Number(v.descuento) || 0))}%)` : ''}</small>` : ''}</td>
+            <td class="num"><b>${bs(v.total)}</b>${v.descuentoMonto ? `<br><small style="color:var(--muted)">-${bs(v.descuentoMonto)}${(Number(v.descuentoPct) > 0 ? ` (${Math.min(100, Math.max(0, Number(v.descuentoPct)))}%)` : (v.descuentoTipo === 'porcentaje' && v.descuento != null ? ` (${Math.min(100, Math.max(0, Number(v.descuento) || 0))}%)` : ''))}</small>` : ''}</td>
             <td style="white-space:nowrap"><button class="icon-btn" title="Imprimir nota de venta" onclick="imprimirNotaVenta('${v.id}')">${ic('printer')}</button><button class="icon-btn" title="Anular venta" onclick="anularVenta('${v.id}')">${ic('undo')}</button><button class="icon-btn" title="Eliminar venta" onclick="eliminarVenta('${v.id}')">${ic('trash')}</button></td></tr>`).join('')
         : '<tr><td colspan="6" class="empty">Aún no se registraron ventas.</td></tr>';
 }
@@ -1771,6 +1755,65 @@ async function detenerCamara() {
     const b = $('btnCamara'); if (b) b.innerHTML = ic('camera') + ' Activar cámara';
 }
 
+// =====================================================
+// CÁMARA DEL CELULAR (Ventas y Proformas)
+// Abre la cámara en un cuadro, lee el código y lo manda a la pantalla
+// que corresponde. Así se puede escanear sin pistola desde el celular.
+// =====================================================
+let lectorCamara = null;
+
+async function abrirCamaraEscaneo(destino) {
+    if (typeof Html5Qrcode === 'undefined') {
+        Swal.fire({ icon: 'error', title: 'Escáner no disponible', text: 'No se cargó la librería del lector. Escriba el código a mano.' });
+        return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        Swal.fire({ icon: 'info', title: 'Cámara no disponible', text: 'El navegador no permite usar la cámara acá. Abra el sistema desde http://localhost o HTTPS, o ingrese el código manualmente.' });
+        return;
+    }
+    const esProforma = destino === 'proforma';
+    await Swal.fire({
+        title: esProforma ? 'Escanear producto para la proforma' : 'Escanear producto para la venta',
+        html: `<div id="lectorCamara" style="width:100%"></div>
+            <p style="font-size:13px;color:#6b7a90;margin-top:8px">Apuntá la cámara al código de barras del producto.</p>`,
+        showCancelButton: true,
+        confirmButtonText: 'Cerrar',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#0b1f3a',
+        cancelButtonColor: '#e8eded',
+        didOpen: () => iniciarLectorCamara(destino),
+        willClose: () => detenerLectorCamara()
+    });
+    await detenerLectorCamara();
+}
+
+async function iniciarLectorCamara(destino) {
+    try {
+        const F = Html5QrcodeSupportedFormats;
+        lectorCamara = new Html5Qrcode('lectorCamara', {
+            verbose: false,
+            formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.CODABAR]
+        });
+        await lectorCamara.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, txt => {
+            const codigo = String(txt || '').trim();
+            if (!codigo) return;
+            detenerLectorCamara();
+            Swal.close();
+            if (destino === 'proforma') procesarCodigoProforma(codigo);
+            else procesarCodigo(codigo);
+        }, () => {});
+    } catch {
+        lectorCamara = null;
+        Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador. La cámara requiere abrir el sistema desde http://localhost o HTTPS.' });
+    }
+}
+
+async function detenerLectorCamara() {
+    if (!lectorCamara) return;
+    try { await lectorCamara.stop(); lectorCamara.clear(); } catch { /* ya detenida */ }
+    lectorCamara = null;
+}
+
 function enviarCodigoManual() {
     const v = $('inputBarra').value.trim();
     if (!v) return;
@@ -1779,12 +1822,13 @@ function enviarCodigoManual() {
 }
 
 // Mensaje de estado del escáner (se ve en la tarjeta, debajo del campo).
-function marcarEscaneo(texto, tipo = '') {
-    const el = $('scanEstado');
+function marcarEscaneo(texto, tipo = '', id = 'scanEstado') {
+    const el = $(id);
     if (!el) return;
     el.textContent = texto;
     el.className = 'scan-estado' + (tipo ? ' ' + tipo : '');
 }
+function marcarEscaneoProforma(texto, tipo = '') { marcarEscaneo(texto, tipo, 'pfScanEstado'); }
 
 // Muchos lectores no mandan Enter (o mandan otro sufijo): el código llega de golpe.
 // Si los caracteres entraron a velocidad de lector y no de dedos, se procesa solo.
@@ -1820,9 +1864,11 @@ function esCampoEditable(el) {
 function campoDeVenta(el) {
     if (!el) return false;
     const id = String(el.id || '');
-    if (id === 'inputBarra' || id === 'buscadorRepuestos' || id === 'codigoRepuesto') return false;
+    if (id === 'inputBarra' || id === 'buscadorRepuestos' || id === 'codigoRepuesto' || id === 'pfScan') return false;
     if (id === 'carritoCliente' || id === 'carritoDescuento') return true;
     if (id === 'cantidadGastarOrden' || id === 'precioVentaOrden' || id === 'selectRepuestoOrden') return true;
+    // Campos numéricos de la proforma: si el lector escribe ahí, se recupera la lectura.
+    if (id === 'pfCantidad' || id === 'pfPrecio' || id === 'pfDescuentoLinea' || id === 'pfDescuento' || id === 'pfValidez') return true;
     const cls = String(el.className || '');
     return cls.includes('cart-qty') || cls.includes('cart-price');
 }
@@ -1910,6 +1956,8 @@ function enviarEscaneoGlobal(code) {
     const prod = buscarProductoEscaneado(code);
     // En Ventas se procesa siempre (incluye el aviso de "código no registrado").
     if (vistaActual === 'ventas') { procesarCodigo(code); return; }
+    // En Proformas el código se suma a la proforma que se está armando.
+    if (vistaActual === 'proformas') { procesarCodigoProforma(code); return; }
     // Fuera de Ventas solo si el código es de un producto conocido.
     if (!prod) return;
     irA('ventas');
@@ -2039,8 +2087,15 @@ function cambiarPrecioCarrito(i, valor) {
 }
 function totalesCarritoVenta() {
     const subtotal = sum(lineasVenta, l => l.cantidad * l.precio);
-    const descuento = Math.min(subtotal, Math.max(0, num($('carritoDescuento')?.value)));
-    return { subtotal, descuento, total: subtotal - descuento };
+    // Con 2 o más productos el descuento total se ingresa en porcentaje sobre el
+    // subtotal; con un solo producto sigue siendo un monto fijo en Bs.
+    const porPct = lineasVenta.length >= 2;
+    const valor = Math.max(0, num($('carritoDescuento')?.value));
+    const descuentoPct = porPct ? Math.min(100, valor) : 0;
+    const descuento = porPct
+        ? Math.min(subtotal, subtotal * descuentoPct / 100)
+        : Math.min(subtotal, valor);
+    return { subtotal, descuento, descuentoPct, descuentoTipo: porPct ? 'porcentaje' : 'monto', total: subtotal - descuento };
 }
 function renderLineasVenta() {
     const tbody = $('tablaLineasVenta');
@@ -2061,6 +2116,20 @@ function renderLineasVenta() {
             </tr>`;
         }).join('')
         : '<tr><td colspan="5" class="empty">Escanee productos para agregarlos al carrito.</td></tr>';
+    // El descuento total cambia de monto (Bs) a porcentaje según la cantidad de ítems.
+    const etiqueta = $('carritoDescLabel');
+    if (etiqueta) etiqueta.textContent = t.descuentoTipo === 'porcentaje' ? 'Descuento total (%)' : 'Descuento total (Bs)';
+    const inpDesc = $('carritoDescuento');
+    if (inpDesc) {
+        const eraPct = inpDesc.dataset.modo === 'porcentaje';
+        if (eraPct !== (t.descuentoTipo === 'porcentaje')) {
+            // Al cambiar entre monto y porcentaje el valor viejo no aplica: vuelve a 0.
+            inpDesc.value = 0;
+            inpDesc.dataset.modo = t.descuentoTipo;
+            return renderLineasVenta();
+        }
+        inpDesc.max = t.descuentoTipo === 'porcentaje' ? 100 : '';
+    }
     const sub = $('carritoSubtotal'); if (sub) sub.textContent = count ? bs(t.subtotal) : '—';
     const desc = $('carritoDescMonto'); if (desc) desc.textContent = count ? `− ${bs(t.descuento)}` : '—';
     const tot = $('carritoTotal'); if (tot) tot.textContent = count ? bs(t.total) : '—';
@@ -2115,6 +2184,7 @@ async function registrarVentaCarrito() {
             id: uid('V'), grupoId, fecha: new Date().toISOString(), tipo: l.esServicio ? 'servicio' : 'producto',
             itemId: l.itemId, nombre: l.nombre, unidad: l.esServicio ? '' : l.unidad,
             cantidad: l.cantidad, precioUnit: l.precio, descuento: share, descuentoTipo: 'monto',
+            descuentoPct: t.descuentoPct || 0,
             descuentoMonto: share, costoUnit: l.costoUnit, total, costoTotal: l.costoUnit * l.cantidad, cliente
         });
         mov('venta', `${l.esServicio ? 'Servicio' : 'Venta'}: ${l.cantidad} × "${l.nombre}" a ${bs(l.precio)}${share ? ` (desc. ${bs(share)})` : ''}${cliente ? ' · Cliente: ' + cliente : ''}`, total);
@@ -2149,6 +2219,7 @@ function agregarProductoAProforma(prod, cantidad = 1) {
         });
     }
     renderLineasProforma();
+    programarGuardadoBorrador();
 }
 
 // Escaneo dentro de la sección Proformas: agrega directo la línea (contexto proforma).
@@ -2158,17 +2229,52 @@ function escanearAProforma() {
     const code = input.value.trim();
     if (!code) return;
     input.value = '';
-    const prod = buscarProductoEscaneado(code);
+    procesarCodigoProforma(code);
+    input.focus();
+}
+
+// Ráfaga de la pistola sin Enter escribiendo en el campo de la proforma.
+let tiemposPf = [], temporizadorPf = null;
+function alEscribirCodigoProforma() {
+    const t = Date.now();
+    tiemposPf.push(t);
+    if (tiemposPf.length > 40) tiemposPf.shift();
+    if (temporizadorPf) clearTimeout(temporizadorPf);
+    temporizadorPf = setTimeout(() => {
+        const inp = $('pfScan');
+        const valor = (inp && inp.value ? inp.value : '').trim();
+        const marcas = tiemposPf.slice(-Math.max(valor.length, 1));
+        tiemposPf = [];
+        if (valor.length < 4) return;
+        const intervalo = marcas.length > 1 ? (marcas[marcas.length - 1] - marcas[0]) / (marcas.length - 1) : 999;
+        if (intervalo < 40) escanearAProforma();
+    }, 180);
+}
+
+// Busca el código y lo agrega a la proforma. Si el código no existe, ofrece registrarlo.
+async function procesarCodigoProforma(code) {
+    const c = String(code || '').trim();
+    if (!c) return;
+    beep();
+    let prod = buscarProductoEscaneado(c);
     if (!prod) {
-        Swal.fire({ icon: 'question', title: 'Código no registrado', text: `El código ${code} no pertenece a ningún producto.`, confirmButtonText: 'Cerrar' });
-        input.focus();
+        // El producto pudo cargarse en otro dispositivo.
+        if (cambiosSinGuardar) await enviarEstadoNeon();
+        if (await cargarEstadoNeon(true)) prod = buscarProductoEscaneado(c);
+    }
+    if (prod) {
+        agregarProductoAProforma(prod);
+        const sinStock = prod.cantidadActual <= 0;
+        marcarEscaneoProforma(`✓ ${c} → ${prod.nombre} (agregado${sinStock ? ', sin stock' : ''})`, sinStock ? 'warn' : 'ok');
         return;
     }
-    beep();
-    agregarProductoAProforma(prod);
-    const sinStock = prod.cantidadActual <= 0;
-    toast(sinStock ? 'warning' : 'success', sinStock ? `Agregado (sin stock): ${prod.nombre}` : `Agregado: ${prod.nombre} — ${bs(precioDeItem(prod))}`);
-    input.focus();
+    marcarEscaneoProforma(`✗ ${c}: ese código no está en el inventario`, 'err');
+    const r = await Swal.fire({
+        icon: 'question', title: 'Código no registrado',
+        text: `El código ${c} no pertenece a ningún producto. ¿Desea registrarlo ahora?`,
+        showCancelButton: true, confirmButtonText: 'Registrar producto', cancelButtonText: 'Cerrar', confirmButtonColor: '#0b1f3a'
+    });
+    if (r.isConfirmed) { irA('inventario'); cambiarTab('productos'); $('codigoRepuesto').value = c; $('nombreRepuesto').focus(); }
 }
 
 // =====================================================
@@ -2277,8 +2383,10 @@ function registrarTrabajo() {
     if (selVenta) selVenta.value = '';
     calcSplitTrabajo();
 }
+const ESTADOS_TRABAJO_UI = ['Pendiente', 'Adelanto', 'Pagado', 'Cancelado'];
 function cambiarEstadoTrabajo(id, estado) {
     const t = trabajos.find(x => x.id === id); if (!t) return;
+    if (!ESTADOS_TRABAJO_UI.includes(estado)) return;
     const antes = t.estado; t.estado = estado;
     mov('trabajo', `Estado de trabajo de ${t.empleado} ("${t.descripcion}"): ${antes} → ${estado}`, t.costo);
     persistir(); render();
@@ -2377,6 +2485,7 @@ function renderTrabajos() {
     }
     const totalPor = e => { const l = trabajos.filter(t => t.estado === e); return l.length ? bs(sum(l, t => t.costo)) : '—'; };
     $('resPagado').textContent = totalPor('Pagado');
+    if ($('resAdelanto')) $('resAdelanto').textContent = totalPor('Adelanto');
     $('resPendiente').textContent = totalPor('Pendiente');
     $('resCancelado').textContent = totalPor('Cancelado');
 
@@ -2420,11 +2529,12 @@ function renderTrabajadores() {
         const nombre = esc(emp.nombre);
         const jobs = trabajos.filter(j => j.empleado === emp.nombre);
         const v = trabajadoresVista[emp.id] || {};
-        const filtro = ['todos', 'Pendiente', 'Pagado', 'Cancelado'].includes(v.filtro) ? v.filtro : 'todos';
+        const filtro = ['todos', 'Pendiente', 'Adelanto', 'Pagado', 'Cancelado'].includes(v.filtro) ? v.filtro : 'todos';
         const expandido = !!v.expandido;
         const cuenta = {
             todos: jobs.length,
             Pendiente: jobs.filter(j => j.estado === 'Pendiente').length,
+            Adelanto: jobs.filter(j => j.estado === 'Adelanto').length,
             Pagado: jobs.filter(j => j.estado === 'Pagado').length,
             Cancelado: jobs.filter(j => j.estado === 'Cancelado').length
         };
@@ -2447,7 +2557,7 @@ function renderTrabajadores() {
                     </div>
                     <input type="number" class="emp-pct" value="${pct}" min="0" max="100" step="any" title="% para el trabajador" aria-label="Porcentaje para el trabajador" onchange="cambiarPctTrabajo('${j.id}', this.value)">
                     <select class="emp-estado ${est.toLowerCase()}" aria-label="Estado del trabajo" onchange="cambiarEstadoTrabajo('${j.id}', this.value)">
-                        ${['Pendiente', 'Pagado', 'Cancelado'].map(e => `<option value="${e}" ${est === e ? 'selected' : ''}>${e}</option>`).join('')}
+                        ${['Pendiente', 'Adelanto', 'Pagado', 'Cancelado'].map(e => `<option value="${e}" ${est === e ? 'selected' : ''}>${e}</option>`).join('')}
                     </select>
                     <span class="emp-cost">${bs(j.costo)}</span>
                     <button type="button" class="icon-btn" title="Eliminar" aria-label="Eliminar trabajo" onclick="eliminarTrabajo('${j.id}')">${ic('trash')}</button>
@@ -2472,7 +2582,7 @@ function renderTrabajadores() {
                 </div>
             </div>
             <div class="filtros" role="group" aria-label="Filtrar trabajos de ${nombre}">
-                ${btn('todos', 'Todos')}${btn('Pendiente', 'Pendientes')}${btn('Pagado', 'Pagados')}${btn('Cancelado', 'Cancelados')}
+                ${btn('todos', 'Todos')}${btn('Pendiente', 'Pendientes')}${btn('Adelanto', 'Adelantos')}${btn('Pagado', 'Pagados')}${btn('Cancelado', 'Cancelados')}
             </div>
             <div class="tj-lista">
                 ${jobsHtml}
@@ -2485,6 +2595,66 @@ function renderTrabajadores() {
 // =====================================================
 // PROFORMAS
 // =====================================================
+// ---------- Borrador de la proforma (se guarda en la base) ----------
+// Lo cargado en la proforma viaja con el estado: se guarda en Neon, así no se
+// pierde si se cierra la app o se cambia de celular.
+const CAMPOS_BORRADOR_PF = ['pfCliente', 'pfContacto', 'pfObs', 'pfDireccion', 'pfCiudad', 'pfTelefono',
+    'pfAtn', 'pfNit', 'pfZona', 'pfEmail', 'pfVendedor', 'pfVendedorCel', 'pfVendedorEmail', 'pfDescuento', 'pfValidez'];
+const CAMPOS_TEXTO_PF = ['pfCliente', 'pfContacto', 'pfObs', 'pfDireccion', 'pfCiudad', 'pfTelefono',
+    'pfAtn', 'pfNit', 'pfZona', 'pfEmail'];
+
+function leerBorradorProforma() {
+    const datos = { items: lineasProforma.map(l => ({ ...l })) };
+    CAMPOS_BORRADOR_PF.forEach(id => { const el = $(id); if (el) datos[id] = String(el.value || ''); });
+    return datos;
+}
+function borradorProformaVacio() {
+    if (lineasProforma.length) return false;
+    return !CAMPOS_TEXTO_PF.some(id => String(($(id) && $(id).value) || '').trim());
+}
+
+// Junta varios cambios seguidos (escribir o escanear) en un solo guardado.
+let temporizadorBorradorPf = null;
+function programarGuardadoBorrador() {
+    if (typeof setTimeout !== 'function') return;
+    clearTimeout(temporizadorBorradorPf);
+    temporizadorBorradorPf = setTimeout(() => { temporizadorBorradorPf = null; guardarBorradorProforma(); }, 700);
+}
+function guardarBorradorProforma() {
+    borradorProforma = borradorProformaVacio() ? {} : leerBorradorProforma();
+    persistir();
+}
+
+function limpiarFormularioProforma() {
+    lineasProforma = [];
+    CAMPOS_TEXTO_PF.forEach(id => { const el = $(id); if (el) el.value = ''; });
+    const desc = $('pfDescuento'); if (desc) desc.value = 0;
+    const dl = $('pfDescuentoLinea'); if (dl) dl.value = 0;
+    const val = $('pfValidez'); if (val) val.value = 7;
+    borradorProforma = {};
+}
+
+// Vuelve la proforma guardada a la pantalla (al abrir la app o desde otro dispositivo).
+function restaurarBorradorProforma() {
+    const b = (borradorProforma && typeof borradorProforma === 'object') ? borradorProforma : {};
+    lineasProforma = Array.isArray(b.items) ? b.items.map(l => ({ ...l })) : [];
+    CAMPOS_BORRADOR_PF.forEach(id => {
+        const el = $(id);
+        if (!el) return;
+        if (typeof b[id] === 'string') el.value = b[id];
+    });
+    renderLineasProforma();
+}
+
+async function descartarBorradorProforma() {
+    if (borradorProformaVacio()) { toast('info', 'La proforma está vacía'); return; }
+    if (!await confirmar('¿Descartar la proforma en curso?', 'Se quitarán los productos y datos cargados, sin emitirla.')) return;
+    limpiarFormularioProforma();
+    persistir(); render();
+    autocompletarDatosTallerProforma();
+    toast('success', 'Proforma descartada');
+}
+
 function alCambiarItemProforma() {
     const it = obtenerItem($('pfItem').value);
     $('pfPrecio').value = it ? precioDeItem(it) : '';
@@ -2505,8 +2675,9 @@ function agregarLineaProforma() {
     $('pfCantidad').value = 1;
     $('pfDescuentoLinea').value = 0;
     renderLineasProforma();
+    programarGuardadoBorrador();
 }
-function quitarLineaProforma(i) { lineasProforma.splice(i, 1); renderLineasProforma(); }
+function quitarLineaProforma(i) { lineasProforma.splice(i, 1); renderLineasProforma(); programarGuardadoBorrador(); }
 
 function totalesProforma() {
     const subtotal = sum(lineasProforma, l => l.cantidad * l.precio);
@@ -2516,8 +2687,8 @@ function totalesProforma() {
         return Math.min(bruto, Math.max(0, num(l.descuentoMonto)));
     });
     const base = subtotal - descLineas;
-    // Descuento total: porcentaje sobre toda la lista, solo cuando hay más de 2 productos.
-    const aplicaDescuentoTotal = lineasProforma.length > 2;
+    // Descuento total: porcentaje sobre toda la lista, desde 2 productos.
+    const aplicaDescuentoTotal = lineasProforma.length >= 2;
     const descuentoPct = aplicaDescuentoTotal ? Math.min(100, Math.max(0, num($('pfDescuento').value))) : 0;
     const montoDesc = base * descuentoPct / 100;
     const descuentoTotal = descLineas + montoDesc;
@@ -2543,7 +2714,7 @@ function renderLineasProforma() {
     if (hint) {
         hint.textContent = t.aplicaDescuentoTotal
             ? 'Porcentaje sobre toda la lista; aplica a todos los productos.'
-            : 'Se habilita con más de 2 productos.';
+            : 'Se habilita con 2 o más productos.';
     }
     $('pfSubtotal').textContent = hayLin ? bs(t.subtotal) : '—';
     $('pfDescLineas').textContent = hayLin ? `− ${bs(t.descLineas)}` : '—';
@@ -2581,12 +2752,12 @@ function generarProforma() {
     pf.clienteId = guardarClienteDeProforma(pf);
     proformas.unshift(pf);
     mov('proforma', `Proforma ${pf.numero} emitida para ${cliente}`, pf.total);
+    borradorProforma = {};                    // lo cargado ya quedó como proforma emitida
     persistir();
 
-    lineasProforma = [];
-    ['pfCliente', 'pfContacto', 'pfObs', 'pfDireccion', 'pfCiudad', 'pfTelefono', 'pfAtn', 'pfNit', 'pfZona', 'pfEmail'].forEach(i => { if ($(i)) $(i).value = ''; });
-    $('pfDescuento').value = 0; $('pfDescuentoLinea').value = 0; $('pfValidez').value = 7;
+    limpiarFormularioProforma();
     render();
+    autocompletarDatosTallerProforma();
     imprimirProforma(pf);
 }
 
@@ -2670,6 +2841,17 @@ function construirDocProforma(pf) {
 async function imprimirProforma(pf) {
     const doc = construirDocProforma(pf);
     imprimirHTML(htmlProformaCarta(doc), { width: '216mm' });
+}
+
+// Los datos del taller salen solos en la proforma: vendedor y celular se
+// completan con el propietario y el teléfono guardados si el campo está vacío.
+function autocompletarDatosTallerProforma() {
+    const poner = (id, valor) => {
+        const el = $(id);
+        if (el && !String(el.value || '').trim() && valor) el.value = valor;
+    };
+    poner('pfVendedor', cfg.propietario || CFG_INICIAL.propietario);
+    poner('pfVendedorCel', cfg.telefono || '');
 }
 
 // Arma el documento de la proforma que se está cargando en pantalla (sin emitirla).

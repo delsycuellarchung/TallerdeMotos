@@ -7,7 +7,7 @@ const { sql, enviar, leerCuerpo } = require('./_lib/auth-core');
 const { exigirSesion } = require('./_lib/auth-guard');
 
 const TIPOS_HISTORIAL = ['venta', 'stock', 'gasto', 'trabajo', 'proforma', 'sistema'];
-const ESTADOS_TRABAJO = ['Pendiente', 'Pagado', 'Cancelado'];
+const ESTADOS_TRABAJO = ['Pendiente', 'Adelanto', 'Pagado', 'Cancelado'];
 
 const num = v => (v === null || v === undefined || v === '' ? 0 : Number(v) || 0);
 const texto = v => (v === null || v === undefined ? '' : String(v));
@@ -25,13 +25,41 @@ const jsonArray = s => {
 };
 const bool = v => v === true || v === 'true' || v === 1 || v === '1';
 
+// Borrador de la proforma que se está cargando (para no perderlo si se cierra
+// la app o se cambia de dispositivo): se guarda en la fila de configuración.
+const CAMPOS_BORRADOR = ['pfCliente', 'pfContacto', 'pfObs', 'pfDireccion', 'pfCiudad', 'pfTelefono',
+    'pfAtn', 'pfNit', 'pfZona', 'pfEmail', 'pfVendedor', 'pfVendedorCel', 'pfVendedorEmail',
+    'pfDescuento', 'pfValidez'];
+function normalizarBorrador(v) {
+    if (!v || typeof v !== 'object') return null;
+    const out = {};
+    for (const k of CAMPOS_BORRADOR) {
+        if (v[k] !== undefined && v[k] !== null) out[k] = texto(v[k]);
+    }
+    const items = (Array.isArray(v.items) ? v.items : []).map(it => ({
+        itemId: texto(it.itemId),
+        nombre: texto(it.nombre) || 'Ítem',
+        unidad: texto(it.unidad),
+        cantidad: num(it.cantidad),
+        precio: Math.max(0, num(it.precio)),
+        descuentoMonto: Math.max(0, num(it.descuentoMonto)),
+        costoUnit: Math.max(0, num(it.costoUnit)),
+        esServicio: bool(it.esServicio),
+        codigo: texto(it.codigo),
+        marca: texto(it.marca)
+    })).filter(it => it.cantidad > 0);
+    if (!items.length && !Object.values(out).some(x => x.trim())) return null;
+    out.items = items;
+    return out;
+}
+
 // ------------------------------------------------------------
 // Lectura
 // ------------------------------------------------------------
 async function leerEstado() {
     const q = sql();
     const [cfg, productos, servicios, trabajadores, proformas, items, ventas, trabajos, gastos, historial, clientes] = await Promise.all([
-        q`SELECT nombre, propietario, telefono, direccion, ci, nit, tamano_impresion, proforma_n, version FROM configuracion_taller WHERE id = 1`,
+        q`SELECT nombre, propietario, telefono, direccion, ci, nit, tamano_impresion, proforma_n, version, borrador_proforma FROM configuracion_taller WHERE id = 1`,
         q`SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno FROM productos ORDER BY creado_en`,
         q`SELECT id, nombre, precio FROM servicios ORDER BY creado_en`,
         q`SELECT id, nombre FROM trabajadores ORDER BY nombre`,
@@ -78,6 +106,7 @@ async function leerEstado() {
             proformaN: num(c.proforma_n)
         },
         version: num(c.version),
+        borradorProforma: normalizarBorrador(c.borrador_proforma),
         inventario: productos.map(p => ({
             id: p.id,
             nombre: p.nombre,
@@ -207,6 +236,9 @@ function preparar(datos) {
     const historial = Array.isArray(datos.historial) ? datos.historial : [];
     const proformas = Array.isArray(datos.proformas) ? datos.proformas : [];
     const cfg = datos.cfg && typeof datos.cfg === 'object' ? datos.cfg : {};
+    // Si un dispositivo con la versión vieja guarda sin borrador, no se borra el que hay.
+    const tocaBorrador = datos.borradorProforma !== undefined;
+    const borrador = normalizarBorrador(datos.borradorProforma);
 
     // Productos: el código es único y no nulo en la base.
     const codigos = new Set();
@@ -387,6 +419,7 @@ function preparar(datos) {
 
     return {
         productos, servicios, trabajadores, pfRows, itemRows, ventaRows, trabajoRows, gastoRows, historialRows, clienteRows,
+        tocaBorrador, borrador,
         cfg: {
             nombre: texto(cfg.nombre).trim() || 'Taller de Motos',
             propietario: texto(cfg.propietario).trim(),
@@ -495,7 +528,9 @@ async function guardarEstado(datos) {
                -- Si un dispositivo con la versión vieja guarda sin estos campos, no se borran.
                propietario = COALESCE(NULLIF(${d.cfg.propietario}, ''), propietario),
                ci = COALESCE(NULLIF(${d.cfg.ci}, ''), ci),
-               tamano_impresion = ${d.cfg.tamano}, proforma_n = ${d.cfg.proforma_n}, version = version + 1,
+               tamano_impresion = ${d.cfg.tamano}, proforma_n = ${d.cfg.proforma_n},
+               borrador_proforma = CASE WHEN ${d.tocaBorrador} THEN ${d.borrador ? J(d.borrador) : null}::jsonb ELSE borrador_proforma END,
+               version = version + 1,
                actualizado_en = now()
            WHERE id = 1 RETURNING version`
     ]);

@@ -105,9 +105,9 @@
                 <button class="nav-btn" data-view="gastos" data-solo-admin onclick="irA('gastos')"><svg class="ic"><use href="#i-wallet"/></svg>Gastos</button>
                 <button class="nav-btn" data-view="proformas" onclick="irA('proformas')"><svg class="ic"><use href="#i-file"/></svg>Proformas</button>
                 <button class="nav-btn" data-view="historial" onclick="irA('historial')"><svg class="ic"><use href="#i-history"/></svg>Historial</button>
+            </nav>
 
-                <span class="nav-save ok" id="estadoGuardado" aria-live="polite" title="Estado del guardado en la base">Guardado</span>
-
+            <div class="header-right">
                 <div class="nav-user" aria-label="Usuario de la sesión">
                     <span class="nav-user-avatar" aria-hidden="true"><svg class="ic"><use href="#i-user"/></svg></span>
                     <span class="nav-user-info">
@@ -118,7 +118,7 @@
                         <svg class="ic" aria-hidden="true"><use href="#i-logout"/></svg>
                     </button>
                 </div>
-            </nav>
+            </div>
 
         </div>
     </header>
@@ -414,6 +414,7 @@
                         <div id="modoEscaneoVentas" class="scan-modo" aria-live="polite"></div>
 
                         <div id="reader"></div>
+                        <button class="btn btn-outline btn-block" style="margin-top:10px" onclick="abrirCamaraEscaneo('ventas')"><svg class="ic"><use href="#i-camera"/></svg>Escanear con cámara</button>
                     </div>
 
                     <div class="card">
@@ -455,8 +456,8 @@
                                 <input type="text" id="carritoCliente" placeholder="Nombre del cliente">
                             </div>
                             <div class="grow">
-                                <label class="lbl">Descuento total (Bs)</label>
-                                <input type="number" id="carritoDescuento" value="0" min="0" step="any" oninput="renderLineasVenta()">
+                                <label class="lbl" id="carritoDescLabel">Descuento total (Bs)</label>
+                                <input type="number" id="carritoDescuento" value="0" min="0" step="any" data-modo="monto" oninput="renderLineasVenta()">
                             </div>
                         </div>
                         <div class="totals">
@@ -547,6 +548,7 @@
         <section class="view trabajos-page" id="view-trabajos">
             <section class="franja" aria-label="Resumen de trabajos">
                 <div><span>Pagado</span><strong id="resPagado">—</strong></div>
+                <div><span>Adelanto</span><strong id="resAdelanto">—</strong></div>
                 <div><span>Pendiente</span><strong id="resPendiente">—</strong></div>
                 <div><span>Cancelado</span><strong id="resCancelado">—</strong></div>
                 <div><span>Total trabajos</span><strong id="resSplitTotal">—</strong></div>
@@ -597,6 +599,7 @@
                             <label class="campo">Estado
                                 <select id="trabEstado">
                                     <option value="Pendiente">Pendiente</option>
+                                    <option value="Adelanto">Adelanto</option>
                                     <option value="Pagado">Pagado</option>
                                     <option value="Cancelado">Cancelado</option>
                                 </select>
@@ -625,6 +628,18 @@
         <section class="view" id="view-proformas">
             <div class="grid-split">
                 <div class="col">
+                    <div class="card card-brass">
+                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escanear producto</h3></div>
+                        <label class="lbl" id="etiquetaModoProforma">Lector USB o ingreso manual</label>
+                        <div class="inline">
+                            <input type="text" id="pfScan" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
+                            <button class="btn btn-primary btn-fit" onclick="escanearAProforma()">Añadir</button>
+                        </div>
+                        <div id="pfScanEstado" class="scan-estado" aria-live="polite">Escanee con la pistola o escriba el código para añadirlo a la proforma.</div>
+                        <div id="modoEscaneoProforma" class="scan-modo" aria-live="polite"></div>
+                        <button class="btn btn-outline btn-block" style="margin-top:10px" onclick="abrirCamaraEscaneo('proforma')"><svg class="ic"><use href="#i-camera"/></svg>Escanear con cámara</button>
+                    </div>
+
                     <div class="card">
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-file"/></svg></span>Nueva proforma</h3></div>
                         <datalist id="listaClientes"></datalist>
@@ -694,6 +709,7 @@
                             </div>
                         </div>
                         <button class="btn btn-outline btn-block" onclick="agregarLineaProforma()"><svg class="ic"><use href="#i-plus"/></svg>Añadir a la proforma</button>
+                        <button class="btn btn-outline btn-block" style="margin-top:8px" onclick="descartarBorradorProforma()"><svg class="ic"><use href="#i-trash"/></svg>Descartar proforma en curso</button>
 
                         <div class="divider"></div>
                         <label class="lbl">Tamaño de impresión</label>
@@ -718,7 +734,7 @@
                             <div class="grow">
                                 <label class="lbl">Descuento total (%)</label>
                                 <input type="number" id="pfDescuento" value="0" min="0" max="100" step="any" placeholder="% sobre la lista" oninput="renderLineasProforma()">
-                                <div class="margin-hint" id="pfDescHint">Se habilita con más de 2 productos.</div>
+                                <div class="margin-hint" id="pfDescHint">Se habilita con 2 o más productos.</div>
                             </div>
                             <div class="grow">
                                 <label class="lbl">Validez (días)</label>
@@ -801,6 +817,6 @@
     </div>
 </div>
 
-<script src="app.js?v=29"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

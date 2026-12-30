@@ -23,6 +23,8 @@ CREATE TABLE configuracion_taller (
     ci                TEXT NOT NULL DEFAULT '',
     nit               TEXT NOT NULL DEFAULT '',
     tamano_impresion  TEXT NOT NULL DEFAULT '80mm' CHECK (tamano_impresion IN ('80mm', 'carta')),
+    -- Proforma que se está cargando (productos y datos) para no perderla al cerrar la app.
+    borrador_proforma  JSONB,
     actualizado_en    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
@@ -170,7 +172,7 @@ CREATE TABLE trabajos (
     trabajador_id    TEXT NOT NULL REFERENCES trabajadores (id) ON DELETE CASCADE,
     descripcion      TEXT NOT NULL,
     costo            NUMERIC(12, 2) NOT NULL CHECK (costo >= 0),
-    estado           TEXT NOT NULL DEFAULT 'Pendiente' CHECK (estado IN ('Pendiente', 'Pagado', 'Cancelado')),
+    estado           TEXT NOT NULL DEFAULT 'Pendiente' CHECK (estado IN ('Pendiente', 'Adelanto', 'Pagado', 'Cancelado')),
     pct_trabajador   NUMERIC(5, 2) NOT NULL DEFAULT 0 CHECK (pct_trabajador BETWEEN 0 AND 100),
     venta_id         TEXT REFERENCES ventas (id) ON DELETE SET NULL
 );

@@ -10,7 +10,7 @@ const vm = require('node:vm');
 
 const APP_SRC = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 
-function boot(seed = {}, sessionSeed = {}, swalHandler = null) {
+function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null) {
     const storage = new Map(Object.entries(seed));
     const sessionMap = new Map(Object.entries(sessionSeed));
     const elements = new Map();
@@ -87,6 +87,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null) {
 
     const sandbox = {
         console, document, localStorage, sessionStorage,
+        fetch: fetchStub || undefined,
         navigator: { mediaDevices: {} },
         Swal: {
             fire(opts) { swalCalls.push(opts); return Promise.resolve(swalHandler ? swalHandler(opts) : { isConfirmed: true }); },
@@ -117,14 +118,17 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null) {
             get historial() { return historial; }, set historial(v) { historial = v; },
             get cfg() { return cfg; }, set cfg(v) { cfg = v; },
             get lineasProforma() { return lineasProforma; },
+            get borradorProforma() { return borradorProforma; },
             get lineasVenta() { return lineasVenta; },
             persistir, cargarDatosTaller, calcSplitTrabajo, toggleMenu, cerrarMenu, render, mov,
             actualizarUsuarioEncabezado, leerUsuarioSesion, cerrarSesionApp,
             renderInventario, renderTrabajadores, agregarTrabajador, cambiarFiltroTrabajador,
+            renderTrabajos, cambiarEstadoTrabajo, registrarTrabajo,
             agregarProductoACarrito, registrarVentaCarrito, totalesCarritoVenta,
             irA, capturarEscaneoGlobal,
             agregarItemManualACarrito, procesarVentaManual, calcTotalVenta, alCambiarItemVenta,
-            procesarCodigo,
+            procesarCodigo, procesarCodigoProforma, escanearAProforma,
+            guardarBorradorProforma, restaurarBorradorProforma, descartarBorradorProforma, limpiarFormularioProforma,
             agregarProductoAProforma, convertirProformaAVenta, anularVenta, anularProforma,
             totalesProforma, parsearCSV, csvCampo, detectarSeparadorCSV,
             exportarRespaldo, importarRespaldo, cargarEstado, exportarExcel,
@@ -134,6 +138,25 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null) {
             productosSinStock, aplicarReposicionStock, mostrarAlertaStockDiaria
         };
     `, ctx);
+
+    // Los datos viven solo en la base: para las pruebas se cargan en memoria
+    // con el mismo formato que devuelve /api/estado (seed.tallerBD).
+    if (seed.tallerBD) {
+        vm.runInContext(`(() => {
+            const d = JSON.parse(${JSON.stringify(String(seed.tallerBD))});
+            inventario = normalizarInventario(d.inventario);
+            servicios = comoArray(d.servicios);
+            ventas = comoArray(d.ventas);
+            gastos = comoArray(d.gastos);
+            trabajos = comoArray(d.trabajos);
+            trabajadores = normalizarTrabajadores(d.trabajadores);
+            historial = comoArray(d.historial);
+            proformas = comoArray(d.proformas);
+            clientes = comoArray(d.clientes);
+            cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
+            borradorProforma = (d.borradorProforma && typeof d.borradorProforma === 'object') ? d.borradorProforma : {};
+        })()`, ctx);
+    }
 
     // Ejecuta el arranque de la app (equivale a DOMContentLoaded).
     (docListeners['DOMContentLoaded'] || []).forEach(fn => fn());
@@ -194,30 +217,23 @@ function leerZip(buf) {
         catch (err) { console.error(`FAIL - ${name}`); throw err; }
     };
 
-    await test('arranque vacío crea la base atómica tallerBD', () => {
-        const { storage } = boot();
-        const db = JSON.parse(storage.get('tallerBD'));
-        assert.equal(db.version, 2);
-        assert.deepEqual(db.inventario, []);
+    await test('no se guarda nada en el navegador: los datos van solo a la base', () => {
+        const { t, storage, sessionStorage } = boot();
+        t.inventario.push({ id: 'P1', nombre: 'Filtro', cantidadActual: 5, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C1', foto: '' });
+        t.persistir();
+        assert.equal(storage.size, 0, 'el estado no se escribe en el navegador');
     });
 
-    await test('migración desde claves antiguas y foto inválida saneada', () => {
+    await test('el estado viejo del navegador ya no se usa ni se pisa con la foto inválida', () => {
         const seed = {
-            inventarioMotos: JSON.stringify([{
-                id: 'P1', nombre: 'Filtro', cantidadActual: 5, precioCompra: 10, precioVenta: 20,
-                codigo: 'C1', foto: 'javascript:alert(1)'
-            }]),
-            ventasMotos: JSON.stringify([{ id: 'V0', tipo: 'producto', nombre: 'Filtro', cantidad: 1, precioUnit: 20, total: 20, costoTotal: 10 }]),
+            inventarioMotos: JSON.stringify([{ id: 'P1', nombre: 'Filtro', cantidadActual: 5, precioCompra: 10, precioVenta: 20, codigo: 'C1' }]),
+            ventasMotos: JSON.stringify([{ id: 'V0', tipo: 'producto', nombre: 'Filtro', cantidad: 1, precioUnit: 20, total: 20 }]),
             configMotos: JSON.stringify({ nombre: 'Mi Taller', proformaN: 4 })
         };
-        const { t, storage } = boot(seed);
-        assert.equal(t.inventario.length, 1);
-        assert.equal(t.inventario[0].foto, '');
-        assert.equal(t.ventas.length, 1);
-        assert.equal(t.cfg.nombre, 'Mi Taller');
-        const db = JSON.parse(storage.get('tallerBD'));
-        assert.equal(db.version, 2);
-        assert.equal(db.cfg.proformaN, 4);
+        const { t } = boot(seed);
+        // Sin la base, el sistema arranca vacío: ya no hay datos locales.
+        assert.equal(t.inventario.length, 0);
+        assert.equal(t.ventas.length, 0);
     });
 
     await test('alerta diaria: avisa una vez por día solo por productos sin stock', () => {
@@ -246,13 +262,9 @@ function leerZip(buf) {
         assert.equal(alertas[0].title, 'Productos sin stock');
         assert.match(alertas[0].html, /Filtro/);
         assert.doesNotMatch(alertas[0].html, /Aceite/);
-        assert.equal(primero.storage.get('stockAlertaDia'), hoy);
-
-        const mismoDia = boot({ ...seed, stockAlertaDia: hoy });
-        assert.equal(alertasDe(mismoDia).length, 0, 'no debe repetirse el mismo día');
-
-        const diaAnterior = boot({ ...seed, stockAlertaDia: '2000-01-01' });
-        assert.equal(alertasDe(diaAnterior).length, 1, 'debe volver a mostrarse otro día');
+        // El aviso no se repite en la misma sesión (se recuerda en memoria, no en el navegador).
+        assert.equal(primero.t.mostrarAlertaStockDiaria(), false);
+        assert.equal(alertasDe(primero).length, 1);
 
         const todoConStock = boot({ tallerBD: JSON.stringify({ ...base, inventario: [conStock] }) });
         assert.equal(alertasDe(todoConStock).length, 0, 'no debe avisar si hay stock');
@@ -274,7 +286,7 @@ function leerZip(buf) {
         assert.equal(n, 2);
         assert.equal(prod.cantidadActual, 5.5);
         assert.ok(t.historial.some(h => h.tipo === 'stock' && /Reposición/.test(h.detalle)));
-        assert.equal(JSON.parse(storage.get('tallerBD')).inventario[0].cantidadActual, 5.5);
+        assert.equal(t.inventario[0].cantidadActual, 5.5);
     });
 
     await test('panel: alertas de stock muestran anillo, aviso y botón Reponer', () => {
@@ -482,7 +494,6 @@ function leerZip(buf) {
         await destino.FakeFileReader.last;
         assert.equal(destino.t.inventario.length, 1);
         assert.equal(destino.t.inventario[0].nombre, 'Bujía');
-        assert.equal(JSON.parse(destino.storage.get('tallerBD')).inventario[0].nombre, 'Bujía');
     });
 
     await test('ventas: eliminar venta devuelve stock, revierte proforma y muestra animación/éxito', async () => {
@@ -577,7 +588,6 @@ function leerZip(buf) {
         elements.get('cfgImpresora').value = 'carta';
         t.guardarDatosTaller();
         assert.equal(t.cfg.tamanoImpresion, 'carta');
-        assert.equal(JSON.parse(storage.get('tallerBD')).cfg.tamanoImpresion, 'carta');
 
         await t.imprimirNotaVenta('V-1', 'carta');
         assert.match(prints[1], /class="sheet"/);
@@ -719,6 +729,27 @@ function leerZip(buf) {
         assert.match(html, /cambiarFiltroTrabajador\('EMP-1'/);
         assert.doesNotMatch(html, /class="rapido"/, 'la tarjeta de empleado no repite el formulario de trabajo');
         assert.doesNotMatch(html, /agregarTrabajoTrabajador/, 'solo se registra trabajo en el panel de Registrar trabajo');
+    });
+
+    await test('trabajos: el estado Adelanto está disponible y se puede cambiar', () => {
+        const { t, elements } = boot();
+        t.trabajadores.push({ id: 'EMP-1', nombre: 'José Pérez' });
+        t.trabajos.push({ id: 'JOB-1', fecha: new Date().toISOString(), empleado: 'José Pérez', descripcion: 'Rectificado', costo: 100, estado: 'Pendiente', pctTrabajador: 30 });
+        t.renderTrabajadores();
+        const html = elements.get('listaTrabajadores').innerHTML;
+        assert.match(html, /<option value="Adelanto"/, 'el selector de estado ofrece Adelanto');
+        assert.match(html, /Adelantos/, 'hay filtro de adelantos');
+
+        t.cambiarEstadoTrabajo('JOB-1', 'Adelanto');
+        assert.equal(t.trabajos[0].estado, 'Adelanto');
+        t.cambiarEstadoTrabajo('JOB-1', 'Inventado');
+        assert.equal(t.trabajos[0].estado, 'Adelanto', 'no acepta estados inválidos');
+
+        // Resumen por estado en la franja de trabajos.
+        t.renderTrabajos();
+        assert.match(elements.get('resAdelanto').textContent, /100/);
+        // Sigue contando como trabajo activo para el reparto tienda/trabajador.
+        assert.match(elements.get('resSplitTotal').textContent, /100/);
     });
 
     await test('carrito: escanear varios productos acumula líneas y registra la venta', async () => {
@@ -887,7 +918,7 @@ function leerZip(buf) {
         assert.match(prints[0], /Fabio Pinto Talamas/);
         assert.match(prints[0], /23 de Diciembre/);
         assert.match(prints[0], /8985629/);
-        assert.match(prints[0], /8085629015/);
+        assert.match(prints[0], /8985629015/);
     });
 
     await test('proforma: escanear el mismo producto suma cantidad en una sola línea', () => {
@@ -898,6 +929,75 @@ function leerZip(buf) {
         t.agregarProductoAProforma(p);
         assert.equal(t.lineasProforma.length, 1);
         assert.equal(t.lineasProforma[0].cantidad, 2);
+    });
+
+    await test('proforma: escanear con lector o cámara agrega el producto a la proforma', async () => {
+        const { t, elements } = boot();
+        const p = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        t.inventario.push(p);
+        t.irA('proformas');
+        await t.procesarCodigoProforma('A1');
+        assert.equal(t.lineasProforma.length, 1, 'el código escaneado entra a la proforma');
+        assert.equal(t.lineasProforma[0].itemId, 'PROD-A');
+        // El estado se muestra en la tarjeta de escaneo de la proforma.
+        const estado = elements.get('pfScanEstado');
+        assert.match(estado.textContent, /agregado/);
+        assert.match(estado.className, /ok/);
+        // Un código inexistente avisa y no suma líneas.
+        await t.procesarCodigoProforma('NOEXISTE');
+        assert.equal(t.lineasProforma.length, 1);
+    });
+
+    await test('proforma: lo cargado (borrador) viaja en el estado y se recupera al abrir', async () => {
+        const { t, document } = boot();
+        const p = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        t.inventario.push(p);
+        t.agregarProductoAProforma(p);
+        document.getElementById('pfCliente').value = 'Juan Pérez';
+        document.getElementById('pfObs').value = 'Entrega mañana';
+        t.guardarBorradorProforma();
+
+        // El borrador vive en el estado que se manda a la base (no en el navegador).
+        assert.equal(t.borradorProforma.items.length, 1);
+        assert.equal(t.borradorProforma.items[0].nombre, 'Bujía');
+        assert.equal(t.borradorProforma.pfCliente, 'Juan Pérez');
+        assert.equal(t.borradorProforma.pfObs, 'Entrega mañana');
+
+        // Al abrir de nuevo la app con lo que devuelve la base, la proforma vuelve cargada.
+        const desdeBase = JSON.stringify({ inventario: t.inventario, borradorProforma: t.borradorProforma });
+        const { t: t2, document: d2 } = boot({ tallerBD: desdeBase });
+        assert.equal(t2.lineasProforma.length, 1, 'la línea vuelve a la proforma');
+        assert.equal(t2.lineasProforma[0].itemId, 'PROD-A');
+        assert.equal(d2.getElementById('pfCliente').value, 'Juan Pérez');
+        assert.equal(d2.getElementById('pfObs').value, 'Entrega mañana');
+
+        // Al vaciar la proforma el borrador también se limpia.
+        t.limpiarFormularioProforma();
+        t.guardarBorradorProforma();
+        assert.equal(Object.keys(t.borradorProforma).length, 0, 'el borrador queda vacío');
+    });
+
+    await test('base vacía manda: el navegador no revive datos borrados', async () => {
+        const dbViejo = {
+            version: 2,
+            inventario: [{ id: 'P1', nombre: 'Producto viejo', cantidadActual: 1, precioCompra: 1, precioVenta: 2, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C1', foto: '' }],
+            servicios: [], ventas: [], gastos: [], trabajos: [], trabajadores: [], historial: [], proformas: [], clientes: [], cfg: {}
+        };
+        const baseVacia = { version: 7, inventario: [], servicios: [], ventas: [], gastos: [], trabajos: [], trabajadores: [], historial: [], proformas: [], clientes: [], cfg: {} };
+        const envios = [];
+        const fetchStub = async (url, opts) => {
+            if (opts && opts.method === 'POST') {
+                envios.push(JSON.parse(opts.body));
+                return { ok: true, status: 200, json: async () => ({ ok: true, version: 8 }) };
+            }
+            return { ok: true, status: 200, json: async () => baseVacia };
+        };
+        // Aunque el navegador tenga datos viejos guardados, al leer la base vacía
+        // la pantalla queda vacía y no se reenvía nada.
+        const viejo = boot({ tallerBD: JSON.stringify(dbViejo) }, {}, null, fetchStub);
+        await tick();
+        assert.equal(viejo.t.inventario.length, 0, 'los datos borrados en la base no vuelven');
+        assert.equal(envios.length, 0, 'no se reenvía nada a la base');
     });
 
     await test('excel: genera un .xlsx válido con estilos, totales y escape XML', async () => {

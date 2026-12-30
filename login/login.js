@@ -192,10 +192,10 @@
         const puedeCrear = totalCuentas === null || totalCuentas < MAX_CUENTAS;
         if ($('crearAdminWrap')) $('crearAdminWrap').hidden = !puedeCrear;
         if ($('regVolverWrap')) $('regVolverWrap').hidden = !(totalCuentas && totalCuentas > 0);
+        // El contador de cuentas creadas no se muestra en pantalla.
         if ($('regRestantes')) {
-            $('regRestantes').textContent = totalCuentas === null
-                ? ''
-                : 'Cuentas creadas: ' + totalCuentas + ' de ' + MAX_CUENTAS + '.';
+            $('regRestantes').hidden = true;
+            $('regRestantes').textContent = '';
         }
     }
 
