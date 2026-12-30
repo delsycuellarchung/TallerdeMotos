@@ -983,6 +983,10 @@ function leerZip(buf) {
         assert.equal(b.cantidadActual, 4);
         assert.equal(t.lineasVenta.length, 0);
 
+        // Costo total e importe del producto se recalculan con el stock nuevo.
+        assert.equal(a.costoTotal, 15, '3 × 5 de compra');
+        assert.equal(a.importe, 24, '3 × 8 de venta');
+
         // Ventas recientes muestra los mismos campos que las otras tablas.
         const recientes = elements.get('tablaVentas').innerHTML;
         assert.match(recientes, /<td>A1<\/td>/, 'código');

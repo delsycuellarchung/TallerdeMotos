@@ -1229,8 +1229,7 @@ async function agregarRepuesto() {
             if (codigoInterno) existente.codigoInterno = codigoInterno;
             if (fotoFinal) existente.foto = fotoFinal;
             existente.descuento = descuento;
-            existente.costoTotal = Math.round(existente.cantidadActual * existente.precioCompra * 100) / 100;
-            existente.importe = Math.max(0, Math.round((existente.cantidadActual * existente.precioVenta - descuento) * 100) / 100);
+            recalcularImporteProducto(existente);
             mov('stock', `Abastecimiento: +${cantidad} ${unidad} a "${existente.nombre}"`, cantidad * existente.precioCompra);
             toast('success', `${existente.nombre}: ${existente.cantidadActual} ${unidad}`);
         } else {
@@ -1316,6 +1315,7 @@ function aplicarReposicionStock(repuestos) {
         const cantidad = Math.max(0, num(r.cantidad));
         if (!p || cantidad <= 0) return;
         p.cantidadActual = Math.round((num(p.cantidadActual) + cantidad) * 1000) / 1000;
+        recalcularImporteProducto(p);
         mov('stock', `Reposición: +${cantidad} ${p.unidad} a "${p.nombre}"`, cantidad * p.precioCompra);
         actualizados++;
     });
@@ -1537,6 +1537,20 @@ function obtenerItem(id) {
 }
 function precioDeItem(it) { return it ? (it.precioVenta ?? it.precio ?? 0) : 0; }
 
+// Costo total e Importe del producto: se recalculan cada vez que cambia el stock,
+// los precios o el descuento, y se guardan en la base (costo_total / importe).
+function recalcularImporteProducto(p) {
+    if (!p) return p;
+    const cant = Number(p.cantidadActual) || 0;
+    const pc = Number(p.precioCompra) || 0;
+    const pv = Number(p.precioVenta) || 0;
+    const bruto = cant * pv;
+    const desc = Math.min(bruto, Math.max(0, Number(p.descuento) || 0));
+    p.costoTotal = Math.round(cant * pc * 100) / 100;
+    p.importe = Math.max(0, Math.round((bruto - desc) * 100) / 100);
+    return p;
+}
+
 // Datos que se muestran en cada fila de las listas de productos (Ventas y
 // Proformas): los mismos que salen en la proforma impresa.
 function detalleProductoLista(p) {
@@ -1629,6 +1643,7 @@ function ejecutarVenta(id, cant, precio, cliente = '', descuento = 0) {
             Swal.fire({ icon: 'error', title: 'Stock insuficiente', text: `Solo quedan ${it.cantidadActual} ${it.unidad} de ${it.nombre}.` }); return false;
         }
         it.cantidadActual = Math.round((it.cantidadActual - cant) * 1000) / 1000;
+        recalcularImporteProducto(it);
     }
     const bruto = cant * precio;
     // En la venta de un producto el descuento es un monto fijo en Bs (no porcentaje).
@@ -1653,7 +1668,7 @@ async function quitarVenta(id, titulo, texto, etiqueta) {
     let avisoStock = '';
     if (v.tipo === 'producto') {
         const p = inventario.find(x => x.id === v.itemId);
-        if (p) p.cantidadActual = Math.round((p.cantidadActual + v.cantidad) * 1000) / 1000;
+        if (p) { p.cantidadActual = Math.round((p.cantidadActual + v.cantidad) * 1000) / 1000; recalcularImporteProducto(p); }
         else avisoStock = 'El producto ya no existe en el inventario, por lo que no se pudo devolver el stock.';
     }
     ventas = ventas.filter(x => x.id !== id);
@@ -2230,7 +2245,7 @@ async function registrarVentaCarrito() {
         acumulado += share;
         if (!l.esServicio) {
             const p = inventario.find(x => x.id === l.itemId);
-            if (p) p.cantidadActual = Math.round((p.cantidadActual - l.cantidad) * 1000) / 1000;
+            if (p) { p.cantidadActual = Math.round((p.cantidadActual - l.cantidad) * 1000) / 1000; recalcularImporteProducto(p); }
         }
         const total = bruto - share;
         ventas.unshift({
@@ -3783,7 +3798,7 @@ async function anularProforma(id) {
     for (const v of vinculadas) {
         if (v.tipo === 'producto') {
             const p = inventario.find(x => x.id === v.itemId);
-            if (p) p.cantidadActual = Math.round((p.cantidadActual + v.cantidad) * 1000) / 1000;
+            if (p) { p.cantidadActual = Math.round((p.cantidadActual + v.cantidad) * 1000) / 1000; recalcularImporteProducto(p); }
         }
         mov('venta', `Venta anulada: ${v.cantidad} × "${v.nombre}"`, -v.total);
     }
@@ -3895,7 +3910,7 @@ async function convertirProformaAVenta(id) {
             descuentoMonto, costoUnit, total, costoTotal: costoUnit * l.cantidad, cliente: pf.cliente, proforma: pf.numero
         });
         ventaIds.push(vid);
-        if (it && !esServ) it.cantidadActual = Math.round((it.cantidadActual - l.cantidad) * 1000) / 1000;
+        if (it && !esServ) { it.cantidadActual = Math.round((it.cantidadActual - l.cantidad) * 1000) / 1000; recalcularImporteProducto(it); }
     });
 
     pf.convertida = true;
@@ -4265,13 +4280,15 @@ function importarCSV(input) {
                 exist.cantidadActual = Math.round((exist.cantidadActual + cantidad) * 1000) / 1000;
                 if (pc) exist.precioCompra = pc;
                 if (pv) exist.precioVenta = pv;
+                recalcularImporteProducto(exist);
             } else {
                 if (cod && inventario.some(r => r.codigo && r.codigo.toLowerCase() === cod.toLowerCase())) cod = generarCodigo();
-                inventario.push({
+                const nuevo = {
                     id: uid('PROD'), nombre, cantidadActual: cantidad, unidad: uni,
                     precioCompra: pc, precioVenta: pv || pc, categoria: cat, ubicacion: ubi,
-                    codigo: cod || generarCodigo(), foto: ''
-                });
+                    codigo: cod || generarCodigo(), foto: '', descuento: 0
+                };
+                inventario.push(recalcularImporteProducto(nuevo));
             }
             conteo++;
         }
