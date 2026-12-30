@@ -1325,3 +1325,5 @@ body {
 .pager-btn[disabled] { opacity: .38; cursor: default; }
 .pager-count { font-size: 12.5px; color: var(--muted); font-weight: 600; }
 .pf-lista-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+/* Datos del producto en las filas del carrito y de la proforma. */
+.cart-datos { color: var(--muted); font-size: 11px; line-height: 1.35; display: inline-block; }

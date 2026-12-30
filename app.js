@@ -2040,6 +2040,7 @@ function agregarProductoACarrito(it, cantidad = 1, precioManual = null) {
         lineasVenta.push({
             itemId: it.id, nombre: it.nombre, unidad: it.unidad || '', cantidad: cant,
             precio, descuentoMonto: 0, esServicio,
+            codigo: it.codigo || '', marca: it.marca || '',
             costoUnit: esServicio ? 0 : (Number(it.precioCompra) || 0)
         });
     }
@@ -2083,6 +2084,12 @@ function totalesCarritoVenta() {
     const descuento = Math.min(subtotal, descLineas + descuentoPctMonto);
     return { subtotal, descuento, descuentoPct, descuentoTipo: porPct ? 'porcentaje' : 'monto', total: subtotal - descuento };
 }
+// Datos del producto que se ven en la fila del carrito (los mismos de la proforma).
+function detalleLineaVenta(l) {
+    if (l.esServicio) return 'Servicio / mano de obra';
+    return `Cód. ${esc(l.codigo || '—')} · Marca ${esc(l.marca || '—')} · U.M. ${esc(l.unidad || '—')}`;
+}
+
 function renderLineasVenta() {
     const tbody = $('tablaLineasVenta');
     if (!tbody) return;
@@ -2096,7 +2103,7 @@ function renderLineasVenta() {
             const bruto = l.cantidad * l.precio;
             const desc = unaLinea ? Math.min(bruto, Math.max(0, num(l.descuentoMonto))) : 0;
             return `<tr>
-                <td><b>${esc(l.nombre)}</b>${l.unidad ? `<br><small style="color:var(--muted)">${esc(l.unidad)}</small>` : ''}</td>
+                <td><b>${esc(l.nombre)}</b><br><small class="cart-datos">${detalleLineaVenta(l)}</small></td>
                 <td class="num"><input type="number" class="cart-qty" value="${l.cantidad}" min="0.01" step="any" onchange="cambiarCantidadCarrito(${i}, this.value)"></td>
                 <td class="num"><input type="number" class="cart-price" value="${l.precio}" min="0" step="any" onchange="cambiarPrecioCarrito(${i}, this.value)"></td>
                 <td class="num">${unaLinea
@@ -2772,7 +2779,7 @@ function renderLineasProforma() {
             const celdaDesc = unaLinea
                 ? `<input type="number" class="pf-desc" value="${desc}" min="0" step="any" aria-label="Descuento (Bs)" onchange="cambiarDescuentoLineaProforma(${i}, this.value)">`
                 : (desc > 0 ? bs(desc) : '—');
-            return `<tr><td>${esc(l.nombre)}</td><td class="num">${l.cantidad} ${esc(l.unidad)}</td><td class="num">${bs(l.precio)}</td><td class="num">${celdaDesc}</td><td class="num"><b>${bs(importe)}</b></td><td><button class="icon-btn" title="Quitar" onclick="quitarLineaProforma(${i})">${ic('x')}</button></td></tr>`;
+            return `<tr><td><b>${esc(l.nombre)}</b><br><small class="cart-datos">${detalleLineaVenta(l)}</small></td><td class="num">${l.cantidad} ${esc(l.unidad)}</td><td class="num">${bs(l.precio)}</td><td class="num">${celdaDesc}</td><td class="num"><b>${bs(importe)}</b></td><td><button class="icon-btn" title="Quitar" onclick="quitarLineaProforma(${i})">${ic('x')}</button></td></tr>`;
         }).join('')
         : '<tr><td colspan="6" class="empty">Agregue productos o servicios a la proforma.</td></tr>';
     const t = totalesProforma();

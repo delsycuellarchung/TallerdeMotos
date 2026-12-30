@@ -886,6 +886,7 @@ function leerZip(buf) {
 
         // Tocar un producto lo suma al carrito.
         t.agregarProductoVenta('P1');
+        assert.match(document.getElementById('tablaLineasVenta').innerHTML, /Cód. C1 · Marca NGK · U.M. u./, 'el carrito muestra código, marca y U.M.');
         assert.equal(t.lineasVenta.length, 1);
         assert.equal(t.lineasVenta[0].itemId, 'P1');
         assert.equal(t.lineasVenta[0].cantidad, 1);
