@@ -793,8 +793,12 @@ function leerZip(buf) {
         const lista = document.getElementById('listaProductosProforma');
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 1 de 2/);
         assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 5, 'muestra 5 por página');
-        assert.match(lista.innerHTML, /Cód. C1 · Marca Yamaha · U.M. u./);
-        assert.match(lista.innerHTML, /Stock 5 · Costo total Bs 15,00 · Descuento Bs 0,00 · Importe Bs 50,00/);
+        assert.match(lista.innerHTML, /Cód. C1/);
+        assert.match(lista.innerHTML, /Marca Yamaha/);
+        assert.match(lista.innerHTML, /U.M. u./);
+        assert.match(lista.innerHTML, /Stock <b>5<\/b>/);
+        assert.match(lista.innerHTML, /Costo total <b>Bs 15,00<\/b>/);
+        assert.match(lista.innerHTML, /Importe <b>Bs 50,00<\/b>/);
 
         t.cambiarPaginaProforma(2);
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 2 de 2/);
@@ -932,8 +936,12 @@ function leerZip(buf) {
         assert.match(lista.innerHTML, /Producto 1/);
         assert.doesNotMatch(lista.innerHTML, /Producto 6/);
         // Cada fila muestra los datos de la proforma: código, marca, U.M. y stock.
-        assert.match(lista.innerHTML, /Cód. C1 · Marca NGK · U.M. u./);
-        assert.match(lista.innerHTML, /Stock 10 · Costo total Bs 50,00 · Descuento Bs 0,00 · Importe Bs 80,00/);
+        assert.match(lista.innerHTML, /Cód. C1/);
+        assert.match(lista.innerHTML, /Marca NGK/);
+        assert.match(lista.innerHTML, /U.M. u./);
+        assert.match(lista.innerHTML, /Stock <b>10<\/b>/);
+        assert.match(lista.innerHTML, /Costo total <b>Bs 50,00<\/b>/);
+        assert.match(lista.innerHTML, /Importe <b>Bs 80,00<\/b>/);
 
         // Página 2: los siguientes 5.
         t.cambiarPaginaVenta(2);

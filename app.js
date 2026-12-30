@@ -1290,10 +1290,14 @@ function toggleFaltantes() {
     renderInventario();
 }
 
+// Miniatura del producto: muestra la foto guardada y, si no hay o no carga,
+// el ícono de su categoría.
 function miniaturaHTML(p) {
-    return p.foto
-        ? `<div class="item-thumb" style="background-image:url(${p.foto})"></div>`
-        : `<div class="item-thumb">${ic(ICONO_CAT[p.categoria] || 'box')}</div>`;
+    const icono = ic(ICONO_CAT[p.categoria] || 'box');
+    const foto = String((p && p.foto) || '');
+    if (!foto) return `<div class="item-thumb"><span class="thumb-ic">${icono}</span></div>`;
+    return `<div class="item-thumb has-foto"><span class="thumb-ic">${icono}</span>`
+        + `<img src="${esc(foto)}" alt="${esc(p.nombre || '')}" loading="lazy" onerror="this.parentElement.classList.remove('has-foto');this.remove()"></div>`;
 }
 
 function nivelStock(cantidad) {
@@ -1560,8 +1564,17 @@ function detalleProductoLista(p) {
     const pc = Number(p.precioCompra) || 0;
     const pv = Number(p.precioVenta) || 0;
     const desc = Math.min(cant * pv, Math.max(0, Number(p.descuento) || 0));
-    return `Cód. ${esc(p.codigo || '—')} · Marca ${esc(p.marca || '—')} · U.M. ${esc(p.unidad || '—')}`
-        + `<br>Stock ${cant} · Costo total ${bs(cant * pc)} · Descuento ${bs(desc)} · Importe ${bs(Math.max(0, cant * pv - desc))}`;
+    return `<span class="prod-fichas">`
+        + `<span class="prod-ficha">${ic('barcode')}Cód. ${esc(p.codigo || '—')}</span>`
+        + `<span class="prod-ficha">${ic('tag')}Marca ${esc(p.marca || '—')}</span>`
+        + `<span class="prod-ficha">${ic('ruler')}U.M. ${esc(p.unidad || '—')}</span>`
+        + `</span>`
+        + `<span class="prod-fichas prod-numeros">`
+        + `<span class="prod-ficha">Stock <b>${cant}</b></span>`
+        + `<span class="prod-ficha">Costo total <b>${bs(cant * pc)}</b></span>`
+        + `<span class="prod-ficha">Descuento <b>${bs(desc)}</b></span>`
+        + `<span class="prod-ficha prod-importe">Importe <b>${bs(Math.max(0, cant * pv - desc))}</b></span>`
+        + `</span>`;
 }
 
 // ---------- Lista de productos en Ventas ----------
@@ -1623,8 +1636,8 @@ function renderProductosVenta() {
         return `<button type="button" class="venta-item${sinStock ? ' agotado' : ''}" onclick="agregarProductoVenta('${p.id}')">
             ${miniaturaHTML(p)}
             <span class="venta-item-info">
-                <b>${esc(p.nombre)}</b>
-                <small>${detalleProductoLista(p)}${enCarrito ? ` · En venta: ${enCarrito}` : ''}</small>
+                <span class="venta-item-top"><b>${esc(p.nombre)}</b>${enCarrito ? `<span class="venta-item-en">En venta: ${enCarrito}</span>` : ''}</span>
+                ${detalleProductoLista(p)}
             </span>
             <span class="venta-item-precio">${bs(precioDeItem(p))}</span>
             <span class="venta-item-add">${ic('plus')}</span>
@@ -2795,15 +2808,17 @@ function renderProductosProforma() {
         const esServ = !!p.esServicio;
         const sinStock = !esServ && Number(p.cantidadActual) <= 0;
         const enProforma = sum(lineasProforma.filter(l => l.itemId === p.id), l => l.cantidad);
-        const detalle = esServ ? 'Servicio / mano de obra' : detalleProductoLista(p);
+        const detalle = esServ
+            ? `<span class="prod-fichas"><span class="prod-ficha">${ic('wrench')}Servicio / mano de obra</span></span>`
+            : detalleProductoLista(p);
         const thumb = esServ
             ? `<div class="item-thumb" style="color:var(--steel);background:#e6eefb">${ic('wrench')}</div>`
             : miniaturaHTML(p);
         return `<button type="button" class="venta-item${sinStock ? ' agotado' : ''}" onclick="agregarProductoProformaVenta('${p.id}')">
             ${thumb}
             <span class="venta-item-info">
-                <b>${esc(p.nombre)}</b>
-                <small>${detalle}${enProforma ? ` · En proforma: ${enProforma}` : ''}</small>
+                <span class="venta-item-top"><b>${esc(p.nombre)}</b>${enProforma ? `<span class="venta-item-en">En proforma: ${enProforma}</span>` : ''}</span>
+                ${detalle}
             </span>
             <span class="venta-item-precio">${bs(precioDeItem(p))}</span>
             <span class="venta-item-add">${ic('plus')}</span>

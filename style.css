@@ -1328,3 +1328,28 @@ body {
 .pf-lista-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 /* Datos del producto en las filas del carrito y de la proforma. */
 .cart-datos { color: var(--muted); font-size: 11px; line-height: 1.35; display: inline-block; }
+
+/* Miniatura del producto con foto (y respaldo con el icono de la categoría). */
+.thumb-ic { display: inline-flex; align-items: center; justify-content: center; }
+.item-thumb { position: relative; overflow: hidden; }
+.item-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.item-thumb.has-foto .thumb-ic { display: none; }
+
+/* Detalle del producto en las listas de Ventas y Proformas (fichas). */
+.venta-item-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.venta-item-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.venta-item-en {
+    font-size: 10.5px; font-weight: 600; color: var(--brass); background: var(--brass-soft);
+    border-radius: 999px; padding: 1px 8px; white-space: nowrap; flex: none;
+}
+.prod-fichas { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 5px; }
+.prod-ficha {
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 11px; line-height: 1.3; color: var(--muted);
+    background: var(--line-soft); border-radius: 6px; padding: 2px 6px; white-space: nowrap;
+}
+.prod-ficha .ic { width: 12px; height: 12px; flex: none; }
+.prod-ficha b { color: var(--text); font-weight: 600; }
+.prod-numeros .prod-ficha { background: transparent; padding: 1px 0; }
+.prod-numeros .prod-importe { margin-left: auto; }
+.prod-numeros .prod-importe b { color: var(--petrol); font-weight: 700; }
