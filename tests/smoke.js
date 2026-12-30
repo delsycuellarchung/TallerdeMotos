@@ -138,6 +138,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             guardarDatosTaller, imprimirProforma, imprimirNotaVenta,
             vistaPreviaProforma, cerrarVistaPrevia,
             eliminarVenta, eliminarTrabajo, eliminarProforma,
+            limpiarHistorial,
             productosSinStock, aplicarReposicionStock, mostrarAlertaStockDiaria
         };
     `, ctx);
@@ -320,6 +321,15 @@ function leerZip(buf) {
         assert.match(html, /Costo total<\/span><span class="val">Bs 20/);
         assert.match(html, /Descuento<\/span><span class="val">Bs 5/);
         assert.match(html, /Importe<\/span><span class="val">Bs 45/);
+    });
+
+    await test('historial: el botón Limpiar lo borra por completo, sin dejar movimientos', async () => {
+        const { t, swalCalls } = boot();
+        t.historial.push({ id: 'H1', fecha: new Date().toISOString(), tipo: 'venta', detalle: 'Venta de prueba', monto: 10 });
+        t.historial.push({ id: 'H2', fecha: new Date().toISOString(), tipo: 'gasto', detalle: 'Gasto de prueba', monto: 5 });
+        await t.limpiarHistorial();
+        assert.equal(t.historial.length, 0, 'el historial queda vacío (no deja un movimiento «Historial reiniciado»)');
+        assert.ok(swalCalls.some(c => /eliminar todo el historial/i.test(String(c.title || ''))), 'pide confirmación antes de borrar');
     });
 
     await test('registro de producto: si falta un campo avisa cuál y no lo guarda', async () => {

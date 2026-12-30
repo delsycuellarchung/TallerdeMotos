@@ -4108,12 +4108,42 @@ function exportarHistorial() {
     });
     descargarCSV(csv, 'Historial_Taller.csv');
 }
+// Borra el historial de verdad: se vacía en pantalla y se guarda el estado sin
+// movimientos en la base (Neon) y en el navegador. Antes la acción dejaba un
+// movimiento «Historial reiniciado» y no esperaba a que la base confirmara, así
+// que al recargar los movimientos viejos volvían a aparecer.
 async function limpiarHistorial() {
     if (soloAdmin()) return;
-    if (!await confirmar('¿Limpiar historial?', 'Se eliminarán todos los movimientos registrados. Esta acción no se puede deshacer.')) return;
+    const cuantos = historial.length;
+    if (!cuantos) { toast('info', 'El historial ya está vacío'); return; }
+    const r = await Swal.fire({
+        icon: 'warning',
+        title: '¿Eliminar todo el historial?',
+        html: `Se borrarán <b>${cuantos}</b> movimiento(s) de la base de datos. Esta acción no se puede deshacer.`,
+        showCancelButton: true,
+        confirmButtonText: 'Sí, eliminar',
+        cancelButtonText: 'Cancelar',
+        confirmButtonColor: '#b3402f'
+    });
+    if (!r.isConfirmed) return;
+
+    Swal.fire({ title: 'Eliminando historial...', allowOutsideClick: false, allowEscapeKey: false, didOpen: () => Swal.showLoading() });
     historial = [];
-    mov('sistema', 'Historial reiniciado');
-    persistir(); render();
+    // Se cancela cualquier envío pendiente y se manda el estado vacío ahora mismo,
+    // esperando la respuesta de la base antes de dar la tarea por terminada.
+    if (typeof temporizadorEnvio !== 'undefined' && temporizadorEnvio) { clearTimeout(temporizadorEnvio); temporizadorEnvio = null; }
+    const guardado = await enviarEstadoNeon();
+    render();
+    if (guardado) {
+        toast('success', 'Historial eliminado', 2200);
+    } else {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Eliminado en este dispositivo',
+            text: 'No se pudo confirmar el guardado en la base. Se reintentará solo; si recargas y vuelven los movimientos, revisa la conexión.',
+            confirmButtonText: 'Entendido'
+        });
+    }
 }
 
 // =====================================================
