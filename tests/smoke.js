@@ -749,6 +749,12 @@ function leerZip(buf) {
         t.agregarProductoProformaVenta('P1');
         assert.equal(t.lineasProforma.length, 1);
         assert.equal(t.lineasProforma[0].itemId, 'P1');
+        // La fila del detalle muestra los mismos campos que la proforma impresa.
+        const detalle = document.getElementById('tablaLineasProforma').innerHTML;
+        assert.match(detalle, /<td>C1<\/td>/, 'código');
+        assert.match(detalle, /<td>Yamaha<\/td>/, 'marca');
+        assert.match(detalle, /<td>u\.<\/td>/, 'unidad de medida');
+        assert.match(detalle, /class="num">1<\/td>/, 'número de línea');
         t.agregarProductoProformaVenta('P1');
         assert.equal(t.lineasProforma[0].cantidad, 2);
         assert.equal(t.totalesProforma().total, 20);
