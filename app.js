@@ -1982,6 +1982,7 @@ function sonarPitidoGrabado(velocidad = 1, alFallar = null) {
     const el = crearSonidoEscaner();
     if (!el) { if (alFallar) alFallar(); return false; }
     try {
+        el.volume = 1;
         el.playbackRate = velocidad;
         el.currentTime = 0;
         const p = el.play();
@@ -1990,23 +1991,27 @@ function sonarPitidoGrabado(velocidad = 1, alFallar = null) {
     } catch { if (alFallar) alFallar(); return false; }
 }
 
+// Habilita el audio una sola vez, en silencio: el pitido solo debe sonar
+// cuando se lee un código, no al tocar botones o escribir.
+let audioEscanerListo = false;
 function desbloquearAudioEscaneo() {
+    if (audioEscanerListo) return;
     const ctx = contextoAudioEscaneo();
     if (ctx) {
         try {
             const o = ctx.createOscillator(), g = ctx.createGain();
-            g.gain.value = 0.0001; o.connect(g); g.connect(ctx.destination);
+            g.gain.value = 0; o.connect(g); g.connect(ctx.destination);
             o.start(); o.stop(ctx.currentTime + 0.02);
         } catch { /* sin audio */ }
     }
-    // Deja el pitido grabado listo para sonar sin volver a tocar la pantalla.
     const el = crearSonidoEscaner();
     if (el) {
         try {
-            el.volume = 0.001;
+            el.volume = 0;
+            const callar = () => { try { el.pause(); el.currentTime = 0; el.volume = 1; } catch { /* sin audio */ } audioEscanerListo = true; };
             const p = el.play();
-            if (p && typeof p.then === 'function') p.then(() => { el.pause(); el.currentTime = 0; el.volume = 1; }).catch(() => { el.volume = 1; });
-            else { el.pause(); el.currentTime = 0; el.volume = 1; }
+            if (p && typeof p.then === 'function') p.then(callar).catch(() => { el.volume = 1; });
+            else callar();
         } catch { /* sin audio */ }
     }
 }
