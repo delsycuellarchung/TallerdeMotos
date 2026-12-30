@@ -131,6 +131,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             agregarProductoVenta, renderProductosVenta, cambiarPaginaVenta, buscarVentaPagina,
             agregarProductoProformaVenta, renderProductosProforma, cambiarPaginaProforma, buscarProformaPagina,
             procesarCodigo, procesarCodigoProforma, escanearAProforma,
+            codigoEscaneableValido, crearDetectorEstable, digitoControlEanOk,
             guardarBorradorProforma, restaurarBorradorProforma, descartarBorradorProforma, limpiarFormularioProforma,
             agregarProductoAProforma, convertirProformaAVenta, anularVenta, anularProforma,
             totalesProforma, parsearCSV, csvCampo, detectarSeparadorCSV,
@@ -1336,6 +1337,53 @@ function leerZip(buf) {
         t.vistaPreviaProforma();
         assert.match(elements.get('previewFrame').srcdoc, /class="sheet"/);
         t.cerrarVistaPrevia();
+    });
+
+    await test('escáner: una lectura borrosa de la cámara no se toma como código de producto', async () => {
+        const { t } = boot();
+        t.inventario.push({ id: 'P2', nombre: 'Filtro', cantidadActual: 5, precioCompra: 2, precioVenta: 4, codigo: '123456', unidad: 'u.' });
+
+        // Códigos de barras reales con dígito verificador correcto: sirven.
+        assert.equal(t.digitoControlEanOk('4006381333931'), true);
+        assert.equal(t.digitoControlEanOk('96385074'), true);
+        assert.equal(t.codigoEscaneableValido('4006381333931'), true);
+        // Dígito verificador malo, números cortos y texto basura: se descartan.
+        assert.equal(t.codigoEscaneableValido('4006381333932'), false);
+        assert.equal(t.codigoEscaneableValido('4821'), false);
+        assert.equal(t.codigoEscaneableValido('abc\u0001def'), false);
+        // Un código propio del taller que está en el inventario se acepta igual.
+        assert.equal(t.codigoEscaneableValido('123456'), true);
+
+        // La cámara debe leer el mismo código dos veces seguidas para darlo por bueno.
+        const vistos = [];
+        const leer = t.crearDetectorEstable(c => vistos.push(c));
+        leer('4006381333931');
+        assert.deepEqual(vistos, [], 'una sola lectura no alcanza');
+        leer('4006381333931');
+        assert.deepEqual(vistos, ['4006381333931'], 'la segunda lectura confirma el código');
+        leer('4006381333932');
+        leer('4006381333932');
+        assert.deepEqual(vistos, ['4006381333931'], 'una lectura falsa nunca confirma');
+    });
+
+    await test('inventario y ventas: los productos se muestran en orden alfabético', () => {
+        const { t, document } = boot();
+        const mk = (nombre, i) => ({ id: 'P' + i, nombre, cantidadActual: 5, precioCompra: 2, precioVenta: 4, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'A1', codigo: 'C' + i, marca: '', foto: '' });
+        ['Zapata de freno', 'Aceite 15W40', 'Bujía NGK', 'Filtro de aire'].forEach((n, i) => t.inventario.push(mk(n, i + 1)));
+        const orden = ['Aceite 15W40', 'Bujía NGK', 'Filtro de aire', 'Zapata de freno'];
+
+        const comprobar = (html, donde) => {
+            let anterior = 0;
+            orden.forEach(n => {
+                const pos = html.indexOf(n);
+                assert.ok(pos > anterior, `${donde}: ${n} debe salir después del anterior`);
+                anterior = pos;
+            });
+        };
+        t.renderInventario();
+        comprobar(document.getElementById('listaInventario').innerHTML, 'inventario');
+        t.renderProductosVenta();
+        comprobar(document.getElementById('listaProductosVenta').innerHTML, 'ventas');
     });
 
     console.log(`\n${passed} prueba(s) de humo pasaron.`);

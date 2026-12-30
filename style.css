@@ -1674,3 +1674,14 @@ body {
     .issued-table td:nth-child(5) { grid-area: acciones; justify-self: end; }
 }
 
+
+/* Destello blanco al identificar un producto en el escáner de cámara */
+.scan-flash {
+    position: fixed;
+    inset: 0;
+    z-index: 100000;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(circle at 50% 42%, rgba(255, 255, 255, .96) 0%, rgba(255, 255, 255, .78) 42%, rgba(255, 255, 255, .15) 72%, rgba(255, 255, 255, 0) 85%);
+    will-change: opacity;
+}

@@ -1037,22 +1037,18 @@ async function escanearCodigoFormulario() {
 
 async function iniciarLectorFormulario() {
     try {
-        const F = Html5QrcodeSupportedFormats;
-        lectorFormulario = new Html5Qrcode('lectorFormulario', {
-            verbose: false,
-            formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF]
-        });
-        await lectorFormulario.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, txt => {
-            const codigo = String(txt || '').trim();
-            if (!codigo) return;
+        lectorFormulario = nuevoLectorHtml5('lectorFormulario');
+        const confirmar = crearDetectorEstable(codigo => {
             beep();
+            destelloEscaneo();
             codigoEscaneadoValor = codigo;
             $('codigoRepuesto').value = codigo;
             actualizarVistaCodigo();
             detenerLectorFormulario();
             Swal.close();
             toast('success', `Código leído: ${codigo}`);
-        }, () => {});
+        });
+        await lectorFormulario.start({ facingMode: 'environment' }, opcionesCamaraHtml5(), txt => confirmar(txt), () => {});
     } catch {
         lectorFormulario = null;
         Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador. La cámara requiere abrir el sistema desde http://localhost o HTTPS.' });
@@ -1493,6 +1489,12 @@ function mostrarAlertaStockDiaria() {
     return true;
 }
 
+// Orden alfabético por nombre, con los números en orden natural
+// ("Producto 2" va antes que "Producto 10").
+function ordenarPorNombre(lista) {
+    return [...lista].sort((a, b) => String(a.nombre || '').localeCompare(String(b.nombre || ''), 'es', { numeric: true, sensitivity: 'base' }));
+}
+
 function renderInventario() {
     const cont = $('listaInventario');
     const q = norm($('buscadorRepuestos').value).trim();
@@ -1505,10 +1507,10 @@ function renderInventario() {
     const vacio = `<div class="empty">${ic('search')}<div>No se encontraron resultados</div></div>`;
 
     if (tabActual === 'productos') {
-        const lista = inventario.filter(p => {
+        const lista = ordenarPorNombre(inventario.filter(p => {
             const t = norm([p.nombre, p.ubicacion, p.categoria, p.codigo].join(' ')).includes(q);
             return t && (!verSoloFaltantes || p.cantidadActual <= STOCK_BAJO);
-        });
+        }));
         if (!lista.length) { cont.innerHTML = vacio; return; }
 
         cont.innerHTML = lista.map(p => {
@@ -1556,7 +1558,7 @@ function renderInventario() {
             </article>`;
         }).join('');
     } else {
-        const lista = servicios.filter(s => norm(s.nombre).includes(q));
+        const lista = ordenarPorNombre(servicios.filter(s => norm(s.nombre).includes(q)));
         if (!lista.length) { cont.innerHTML = vacio; return; }
         cont.innerHTML = lista.map(s => `
             <article class="item-card service">
@@ -1724,8 +1726,10 @@ const POR_PAGINA_VENTA = 5;
 
 function productosVentaFiltrados() {
     const q = norm($('buscadorVenta')?.value || '').trim();
-    if (!q) return inventario;
-    return inventario.filter(p => norm([p.nombre, p.codigo, p.categoria, p.ubicacion].join(' ')).includes(q));
+    const lista = q
+        ? inventario.filter(p => norm([p.nombre, p.codigo, p.categoria, p.ubicacion].join(' ')).includes(q))
+        : inventario;
+    return ordenarPorNombre(lista);
 }
 
 function buscarVentaPagina(pagina) {
@@ -1920,13 +1924,223 @@ function renderVentas() {
 // =====================================================
 // ESCÁNER DE CÓDIGO DE BARRAS
 // =====================================================
-function beep() {
+// ---------- Sonido de escaneo (pitido) ----------
+// Un solo AudioContext reutilizado. En el celular el audio solo suena si se
+// desbloqueo con un toque del usuario, por eso se prepara al primer toque.
+let audioEscaner = null;
+function contextoAudioEscaneo() {
     try {
-        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        if (!audioEscaner) audioEscaner = new AC();
+        if (audioEscaner.state === 'suspended') audioEscaner.resume().catch(() => {});
+        return audioEscaner;
+    } catch { return null; }
+}
+// Pitido grabado (WAV generado acá mismo). El AudioContext se pausa cuando
+// el teléfono abre la cámara y no siempre se puede reanudar; un audio ya
+// desbloqueado con un toque sí suena. Por eso el pitido sale por los dos lados.
+let sonidoEscanerEl = null;
+function crearSonidoEscaner() {
+    if (sonidoEscanerEl) return sonidoEscanerEl;
+    try {
+        if (typeof Audio === 'undefined') return null;
+        const sr = 22050;
+        const tramos = [[1180, 0.11], [0, 0.025], [1560, 0.13]]
+            .map(([f, dur]) => [f, Math.floor(sr * dur)]);
+        const muestras = tramos.reduce((a, t) => a + t[1], 0);
+        const buf = new ArrayBuffer(44 + muestras * 2);
+        const dv = new DataView(buf);
+        const texto = (pos, s) => { for (let i = 0; i < s.length; i++) dv.setUint8(pos + i, s.charCodeAt(i)); };
+        texto(0, 'RIFF'); dv.setUint32(4, 36 + muestras * 2, true); texto(8, 'WAVEfmt ');
+        dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+        dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true);
+        dv.setUint16(34, 16, true); texto(36, 'data'); dv.setUint32(40, muestras * 2, true);
+        let pos = 44;
+        for (const [f, n] of tramos) {
+            for (let i = 0; i < n; i++) {
+                let v = 0;
+                if (f > 0) {
+                    const env = Math.min(1, i / (sr * 0.004), (n - i) / (sr * 0.02));
+                    v = (Math.sin(2 * Math.PI * f * (i / sr)) >= 0 ? 0.5 : -0.5) * env * 0.5;
+                }
+                dv.setInt16(pos, Math.max(-1, Math.min(1, v)) * 32767, true);
+                pos += 2;
+            }
+        }
+        const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+        const el = new Audio(url);
+        el.preload = 'auto';
+        if (el.setAttribute) el.setAttribute('playsinline', '');
+        sonidoEscanerEl = el;
+        return el;
+    } catch { return null; }
+}
+
+// Suena el pitido grabado. Devuelve false si el navegador todavía lo bloquea.
+function sonarPitidoGrabado(velocidad = 1, alFallar = null) {
+    const el = crearSonidoEscaner();
+    if (!el) { if (alFallar) alFallar(); return false; }
+    try {
+        el.playbackRate = velocidad;
+        el.currentTime = 0;
+        const p = el.play();
+        if (p && typeof p.then === 'function') p.catch(() => { if (alFallar) alFallar(); });
+        return true;
+    } catch { if (alFallar) alFallar(); return false; }
+}
+
+function desbloquearAudioEscaneo() {
+    const ctx = contextoAudioEscaneo();
+    if (ctx) {
+        try {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            g.gain.value = 0.0001; o.connect(g); g.connect(ctx.destination);
+            o.start(); o.stop(ctx.currentTime + 0.02);
+        } catch { /* sin audio */ }
+    }
+    // Deja el pitido grabado listo para sonar sin volver a tocar la pantalla.
+    const el = crearSonidoEscaner();
+    if (el) {
+        try {
+            el.volume = 0.001;
+            const p = el.play();
+            if (p && typeof p.then === 'function') p.then(() => { el.pause(); el.currentTime = 0; el.volume = 1; }).catch(() => { el.volume = 1; });
+            else { el.pause(); el.currentTime = 0; el.volume = 1; }
+        } catch { /* sin audio */ }
+    }
+}
+['pointerdown', 'touchstart', 'touchend', 'click', 'keydown'].forEach(ev => {
+    window.addEventListener(ev, desbloquearAudioEscaneo, { passive: true, capture: true });
+});
+
+function tonoEscaner(freq, dur, { tipo = 'square', vol = 0.09, retraso = 0 } = {}) {
+    const ctx = contextoAudioEscaneo();
+    if (!ctx) return;
+    try {
+        const t0 = ctx.currentTime + retraso;
         const o = ctx.createOscillator(), g = ctx.createGain();
-        o.type = 'square'; o.frequency.value = 1100; g.gain.value = 0.05;
-        o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.12);
+        o.type = tipo; o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(t0); o.stop(t0 + dur + 0.02);
     } catch { /* sin audio */ }
+}
+
+// Pitido de lectura buena: dos tonos cortos, bien audible con el celular.
+function pitidoWebAudio() {
+    tonoEscaner(1180, 0.11);
+    tonoEscaner(1560, 0.12, { retraso: 0.12 });
+}
+function beep() {
+    // Primero el pitido grabado (funciona aunque la cámara haya pausado el audio);
+    // si el navegador lo bloquea, cae al tono generado.
+    sonarPitidoGrabado(1, pitidoWebAudio);
+}
+// Pitido de codigo no encontrado: mismo sonido, más grave y largo.
+function beepError() {
+    sonarPitidoGrabado(0.4, () => tonoEscaner(300, 0.24, { tipo: 'sawtooth', vol: 0.07 }));
+}
+
+// Destello blanco al identificar el producto: se ve al instante que la lectura entro.
+function destelloEscaneo() {
+    try {
+        let el = document.getElementById('scanFlash');
+        if (!el) {
+            el = document.createElement('div');
+            el.id = 'scanFlash';
+            el.className = 'scan-flash';
+            document.body.appendChild(el);
+        }
+        el.style.transition = 'none';
+        el.style.opacity = '1';
+        if (navigator.vibrate) { try { navigator.vibrate(35); } catch { /* sin vibracion */ } }
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            el.style.transition = 'opacity .45s ease-out';
+            el.style.opacity = '0';
+        }));
+    } catch { /* sin destello */ }
+}
+
+// ---------- Opciones comunes del lector de camara ----------
+// Formatos de codigo de barras de producto.
+function formatosCodigoProducto() {
+    const F = (typeof Html5QrcodeSupportedFormats !== 'undefined') ? Html5QrcodeSupportedFormats : {};
+    return ['CODE_128', 'CODE_39', 'EAN_13', 'EAN_8', 'UPC_A', 'UPC_E', 'ITF', 'CODABAR']
+        .map(k => F[k]).filter(v => v !== undefined);
+}
+// Lee mas rapido: usa el detector nativo del telefono si existe y lee casi todo el cuadro.
+function nuevoLectorHtml5(elementoId) {
+    const opciones = { verbose: false, useBarCodeDetectorIfSupported: true };
+    const formatos = formatosCodigoProducto();
+    if (formatos.length) opciones.formatsToSupport = formatos;
+    return new Html5Qrcode(elementoId, opciones);
+}
+function opcionesCamaraHtml5() {
+    return {
+        fps: 25,
+        qrbox: (w, h) => ({
+            width: Math.max(160, Math.floor(w * 0.92)),
+            height: Math.max(120, Math.floor(Math.min(h * 0.55, 280)))
+        }),
+        disableFlip: false
+    };
+}
+
+// ---------- Confianza de la lectura de la cámara ----------
+// La cámara del celular a veces devuelve una lectura borrosa (letras sueltas,
+// un número a medias). Con el tiempo eso se convierte en un aviso de "código no
+// registrado" cuando en realidad el código apenas se estaba enfocando.
+// Aquí se descartan esas lecturas antes de tocar la venta.
+
+// Dígito verificador de EAN-13 / EAN-8 / UPC-A.
+function digitoControlEanOk(code) {
+    const d = String(code).split('');
+    const verificador = Number(d.pop());
+    let suma = 0, peso = 3;
+    for (let i = d.length - 1; i >= 0; i--) {
+        suma += Number(d[i]) * peso;
+        peso = peso === 3 ? 1 : 3;
+    }
+    return (10 - (suma % 10)) % 10 === verificador;
+}
+
+// ¿La lectura puede ser un código de producto real?
+function codigoEscaneableValido(code) {
+    if (!code || code.length < 3 || code.length > 40) return false;
+    if (/[^\x21-\x7E]/.test(code)) return false;      // basura / caracteres raros
+    if (/^\d+$/.test(code)) {
+        const largo = code.length;
+        if (largo === 8 || largo === 12 || largo === 13) {
+            if (digitoControlEanOk(code)) return true;
+            // El taller puede usar códigos propios solo de números: si está en el
+            // inventario se acepta igual.
+            return !!buscarProductoEscaneado(code);
+        }
+        // Números cortos (1 a 7 dígitos) sueltos son casi siempre lectura a medias.
+        if (largo < 8) return !!buscarProductoEscaneado(code);
+    }
+    return true;
+}
+
+// Solo se acepta un código cuando la cámara lo lee igual dos veces seguidas
+// (a 25 cuadros por segundo son ~80 ms: no se nota, pero evita las lecturas falsas).
+function crearDetectorEstable(confirmar, requeridas = 2) {
+    let candidato = '', veces = 0, visto = 0, ultimo = '', bloqueadoHasta = 0;
+    return txt => {
+        const code = String(txt || '').trim();
+        if (!codigoEscaneableValido(code)) return;
+        const ahora = Date.now();
+        if (code === ultimo && ahora < bloqueadoHasta) return;   // el mismo producto enfrente
+        if (code === candidato && ahora - visto < 1800) veces++;
+        else { candidato = code; veces = 1; }
+        visto = ahora;
+        if (veces < requeridas) return;
+        candidato = ''; veces = 0; ultimo = code; bloqueadoHasta = ahora + 900;
+        confirmar(code);
+    };
 }
 
 async function toggleCamara() {
@@ -1937,12 +2151,9 @@ async function toggleCamara() {
         return;
     }
     try {
-        const F = Html5QrcodeSupportedFormats;
-        scanner = new Html5Qrcode('reader', {
-            verbose: false,
-            formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.CODABAR]
-        });
-        await scanner.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, txt => procesarCodigo(txt), () => {});
+        scanner = nuevoLectorHtml5('reader');
+        const confirmar = crearDetectorEstable(codigo => procesarCodigo(codigo));
+        await scanner.start({ facingMode: 'environment' }, opcionesCamaraHtml5(), txt => confirmar(txt), () => {});
         const btnCam = $('btnCamara'); if (btnCam) btnCam.innerHTML = ic('stop') + ' Detener cámara';
     } catch {
         scanner = null;
@@ -1990,19 +2201,14 @@ async function abrirCamaraEscaneo(destino) {
 
 async function iniciarLectorCamara(destino) {
     try {
-        const F = Html5QrcodeSupportedFormats;
-        lectorCamara = new Html5Qrcode('lectorCamara', {
-            verbose: false,
-            formatsToSupport: [F.CODE_128, F.CODE_39, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.ITF, F.CODABAR]
-        });
-        await lectorCamara.start({ facingMode: 'environment' }, { fps: 10, qrbox: { width: 280, height: 140 } }, txt => {
-            const codigo = String(txt || '').trim();
-            if (!codigo) return;
+        lectorCamara = nuevoLectorHtml5('lectorCamara');
+        const confirmar = crearDetectorEstable(codigo => {
             detenerLectorCamara();
             Swal.close();
             if (destino === 'proforma') procesarCodigoProforma(codigo);
             else procesarCodigo(codigo);
-        }, () => {});
+        });
+        await lectorCamara.start({ facingMode: 'environment' }, opcionesCamaraHtml5(), txt => confirmar(txt), () => {});
     } catch {
         lectorCamara = null;
         Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador. La cámara requiere abrir el sistema desde http://localhost o HTTPS.' });
@@ -2203,7 +2409,6 @@ async function procesarCodigo(raw) {
     const code = String(raw).trim();
     if (!code || escaneoBloqueado) return;
     escaneoBloqueado = true;
-    beep();
     try {
         let prod = buscarProductoEscaneado(code);
         if (!prod) {
@@ -2213,6 +2418,8 @@ async function procesarCodigo(raw) {
             if (await cargarEstadoNeon(true)) prod = buscarProductoEscaneado(code);
         }
         if (prod) {
+            beep();
+            destelloEscaneo();
             // Un producto sin stock igual entra a la lista (el aviso no corta el escaneo:
             // un cuadro de diálogo se roba las lecturas siguientes).
             if (prod.cantidadActual <= 0) {
@@ -2226,6 +2433,7 @@ async function procesarCodigo(raw) {
             agregarProductoACarrito(prod);
             marcarEscaneo(`✓ ${code} → ${prod.nombre} (agregado)`, 'ok');
         } else {
+            beepError();
             marcarEscaneo(`✗ ${code}: ese código no está en el inventario`, 'err');
             const r = await Swal.fire({
                 icon: 'question', title: 'Código no registrado',
@@ -2465,7 +2673,6 @@ function alEscribirCodigoProforma() {
 async function procesarCodigoProforma(code) {
     const c = String(code || '').trim();
     if (!c) return;
-    beep();
     let prod = buscarProductoEscaneado(c);
     if (!prod) {
         // El producto pudo cargarse en otro dispositivo.
@@ -2473,11 +2680,14 @@ async function procesarCodigoProforma(code) {
         if (await cargarEstadoNeon(true)) prod = buscarProductoEscaneado(c);
     }
     if (prod) {
+        beep();
+        destelloEscaneo();
         agregarProductoAProforma(prod);
         const sinStock = prod.cantidadActual <= 0;
         marcarEscaneoProforma(`✓ ${c} → ${prod.nombre} (agregado${sinStock ? ', sin stock' : ''})`, sinStock ? 'warn' : 'ok');
         return;
     }
+    beepError();
     marcarEscaneoProforma(`✗ ${c}: ese código no está en el inventario`, 'err');
     const r = await Swal.fire({
         icon: 'question', title: 'Código no registrado',
@@ -2885,8 +3095,10 @@ function itemsProformaFiltrados() {
     const q = norm($('buscadorProforma')?.value || '').trim();
     const todos = inventario.map(p => ({ ...p, esServicio: false }))
         .concat(servicios.map(s => ({ ...s, unidad: '', esServicio: true })));
-    if (!q) return todos;
-    return todos.filter(p => norm([p.nombre, p.codigo || '', p.categoria || '', p.ubicacion || ''].join(' ')).includes(q));
+    const lista = q
+        ? todos.filter(p => norm([p.nombre, p.codigo || '', p.categoria || '', p.ubicacion || ''].join(' ')).includes(q))
+        : todos;
+    return ordenarPorNombre(lista);
 }
 
 function buscarProformaPagina(pagina) {
@@ -4051,6 +4263,25 @@ async function convertirProformaAVenta(id) {
 // IMPRESIÓN (iframe oculto)
 // =====================================================
 function imprimirHTML(html, opts = {}) {
+    // En el celular el truco del iframe oculto no sirve: Safari de iOS y Chrome de
+    // Android imprimen la pantalla que está a la vista, no el iframe, y sale la
+    // app o una hoja vieja. Se abre el documento en una pestaña nueva y se pide
+    // imprimir desde ahí.
+    if (esDispositivoMovil() && !opts.forzarIframe) {
+        let v = null;
+        try { v = window.open('', '_blank'); } catch { v = null; }
+        if (v && v.document) {
+            try {
+                const script = `<script>window.addEventListener('load', function () { setTimeout(function () { try { window.print(); } catch (e) {} }, 350); }); if (document.readyState === 'complete') { setTimeout(function () { try { window.print(); } catch (e) {} }, 350); }<\/script>`;
+                const doc = html + script;
+                v.document.open();
+                v.document.write(doc);
+                v.document.close();
+                setTimeout(() => { try { v.focus(); } catch { /* ya cerrada */ } }, 50);
+                return;
+            } catch { /* si falla, sigue con el iframe */ }
+        }
+    }
     const auto = !!opts.autoHeight;
     const width = opts.width || '80mm';
     const conTamano = auto || !!opts.width;
