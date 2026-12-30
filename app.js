@@ -1694,14 +1694,27 @@ function renderVentas() {
     $('totalVentasHoy').textContent = 'Hoy: ' + bs(sum(deHoy, v => v.total));
     $('totalVentasHoy').style.display = ventas.length ? '' : 'none';
     $('tablaVentas').innerHTML = ventas.length
-        ? ventas.map(v => `<tr>
+        ? ventas.map(v => {
+            // Código, marca y unidad se buscan en el inventario si la venta no los guarda.
+            const prod = v.tipo === 'producto' ? inventario.find(p => p.id === v.itemId) : null;
+            const codigo = v.codigo || (prod && prod.codigo) || '—';
+            const marca = v.marca || (prod && prod.marca) || (v.tipo === 'servicio' ? 'Servicio' : '—');
+            const pctDescuento = Number(v.descuentoPct) > 0
+                ? ` (${Math.min(100, Math.max(0, Number(v.descuentoPct)))}%)`
+                : (v.descuentoTipo === 'porcentaje' && v.descuento != null ? ` (${Math.min(100, Math.max(0, Number(v.descuento) || 0))}%)` : '');
+            return `<tr>
             <td class="date-cell">${fmtFecha(v.fecha)}</td>
+            <td>${esc(codigo)}</td>
             <td><b>${esc(v.nombre)}</b>${v.cliente ? `<br><small style="color:var(--muted)">${esc(v.cliente)}</small>` : ''}</td>
-            <td class="num">${v.cantidad} ${esc(v.unidad)}</td>
+            <td>${esc(v.unidad || '—')}</td>
+            <td>${esc(marca)}</td>
+            <td class="num">${v.cantidad}</td>
             <td class="num">${bs(v.precioUnit)}</td>
-            <td class="num"><b>${bs(v.total)}</b>${v.descuentoMonto ? `<br><small style="color:var(--muted)">-${bs(v.descuentoMonto)}${(Number(v.descuentoPct) > 0 ? ` (${Math.min(100, Math.max(0, Number(v.descuentoPct)))}%)` : (v.descuentoTipo === 'porcentaje' && v.descuento != null ? ` (${Math.min(100, Math.max(0, Number(v.descuento) || 0))}%)` : ''))}</small>` : ''}</td>
-            <td style="white-space:nowrap"><button class="icon-btn" title="Imprimir nota de venta" onclick="imprimirNotaVenta('${v.id}')">${ic('printer')}</button><button class="icon-btn" title="Anular venta" onclick="anularVenta('${v.id}')">${ic('undo')}</button><button class="icon-btn" title="Eliminar venta" onclick="eliminarVenta('${v.id}')">${ic('trash')}</button></td></tr>`).join('')
-        : '<tr><td colspan="6" class="empty">Aún no se registraron ventas.</td></tr>';
+            <td class="num">${v.descuentoMonto ? `-${bs(v.descuentoMonto)}${pctDescuento}` : '—'}</td>
+            <td class="num"><b>${bs(v.total)}</b></td>
+            <td style="white-space:nowrap"><button class="icon-btn" title="Imprimir nota de venta" onclick="imprimirNotaVenta('${v.id}')">${ic('printer')}</button><button class="icon-btn" title="Anular venta" onclick="anularVenta('${v.id}')">${ic('undo')}</button><button class="icon-btn" title="Eliminar venta" onclick="eliminarVenta('${v.id}')">${ic('trash')}</button></td></tr>`;
+        }).join('')
+        : '<tr><td colspan="10" class="empty">Aún no se registraron ventas.</td></tr>';
 }
 
 // =====================================================

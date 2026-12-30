@@ -79,6 +79,16 @@ function crearHarness() {
     }))()`);
     console.log('tras toque y página 2:', JSON.stringify(info2));
 
+    // Ventas recientes con los mismos campos.
+    await ev(`(()=>{
+        ventas = [{ id:'V1', fecha:new Date().toISOString(), tipo:'producto', itemId:'P1', nombre:'Producto 1', unidad:'PZA', cantidad:2, precioUnit:20, descuentoMonto:5, descuentoPct:0, descuentoTipo:'monto', costoUnit:10, total:35, costoTotal:20, cliente:'Juan' }];
+        render(); irA('ventas'); return 1; })()`);
+    await sleep(400);
+    const recientes = await ev(`(()=>{ const t=document.querySelector('#tablaVentas tr'); return t ? [...t.children].slice(0,9).map(td=>td.innerText.trim()) : []; })()`);
+    console.log('ventas recientes:', JSON.stringify(recientes));
+    const r3 = await send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(__dirname, '../.freepi/screenshots/ventas-recientes.png'), Buffer.from(r3.data, 'base64'));
+
     console.log('consola:', consola.length ? consola.join(' | ') : '(sin errores)');
     ws.close(); chrome.kill(); srv.kill();
 })();

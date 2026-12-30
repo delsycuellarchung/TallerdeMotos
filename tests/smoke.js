@@ -913,9 +913,9 @@ function leerZip(buf) {
     });
 
     await test('venta: productos de la lista y escaneados se suman a la misma venta', async () => {
-        const { t } = boot();
-        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
-        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 5, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
+        const { t, elements } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', marca: 'NGK', foto: '' };
+        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 5, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', marca: 'Yamaha', foto: '' };
         t.inventario.push(a, b);
 
         t.agregarProductoVenta('PROD-A');        // lista: Bujía x1
@@ -930,6 +930,13 @@ function leerZip(buf) {
         assert.equal(a.cantidadActual, 3);
         assert.equal(b.cantidadActual, 4);
         assert.equal(t.lineasVenta.length, 0);
+
+        // Ventas recientes muestra los mismos campos que las otras tablas.
+        const recientes = elements.get('tablaVentas').innerHTML;
+        assert.match(recientes, /<td>A1<\/td>/, 'código');
+        assert.match(recientes, /Bujía/, 'producto');
+        assert.match(recientes, /<td>NGK<\/td>/, 'marca');
+        assert.match(recientes, /<td>B1<\/td>/, 'código del escaneado');
     });
 
     await test('escáner: el lector físico agrega el producto aunque el foco no esté en el campo', async () => {
