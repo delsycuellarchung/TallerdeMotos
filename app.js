@@ -703,6 +703,7 @@ function render() {
     renderInventario();
     renderSelectores();
     renderLineasVenta();
+    renderProductosVenta();
     renderVentas();
     renderGastos();
     renderTrabajos();
@@ -1495,23 +1496,16 @@ function verEtiqueta(id) {
 // VENTAS
 // =====================================================
 function renderSelectores() {
-    const sel = $('selectRepuestoOrden'), selPf = $('pfItem');
-    const prevSel = sel.value, prevPf = selPf.value;
+    const selPf = $('pfItem');
+    const prevPf = selPf.value;
     const hayItems = inventario.length + servicios.length > 0;
     const opts = hayItems
         ? '<option value="">— Seleccione un producto o servicio —</option>'
             + inventario.map(p => `<option value="${p.id}">${esc(p.nombre)} — Stock: ${p.cantidadActual} ${esc(p.unidad)}</option>`).join('')
             + servicios.map(s => `<option value="${s.id}">[Servicio] ${esc(s.nombre)}</option>`).join('')
         : '<option value="">(Sin productos registrados)</option>';
-    sel.innerHTML = opts;
     selPf.innerHTML = opts;
-    if (prevSel && [...sel.options].some(o => o.value === prevSel)) sel.value = prevSel;
     if (prevPf && [...selPf.options].some(o => o.value === prevPf)) selPf.value = prevPf;
-    if (!$('precioVentaOrden').value) {
-        const it = obtenerItem(sel.value);
-        if (it) $('precioVentaOrden').value = precioDeItem(it);
-        calcTotalVenta();
-    }
     if (!$('pfPrecio').value) alCambiarItemProforma();
 }
 function obtenerItem(id) {
@@ -1519,78 +1513,79 @@ function obtenerItem(id) {
 }
 function precioDeItem(it) { return it ? (it.precioVenta ?? it.precio ?? 0) : 0; }
 
-function actualizarImporteLinea() {
-    const bruto = num($('cantidadGastarOrden').value) * num($('precioVentaOrden').value);
-    const prev = $('totalVentaPrev');
-    if (prev) prev.textContent = bruto > 0 ? bs(bruto) : '—';
+// ---------- Lista de productos en Ventas ----------
+// Se muestran todos los productos del inventario, de a 5 por página, y con un
+// toque se suman al carrito de venta.
+let paginaVenta = 1;
+const POR_PAGINA_VENTA = 5;
+
+function productosVentaFiltrados() {
+    const q = norm($('buscadorVenta')?.value || '').trim();
+    if (!q) return inventario;
+    return inventario.filter(p => norm([p.nombre, p.codigo, p.categoria, p.ubicacion].join(' ')).includes(q));
 }
 
-// Vuelca cantidad y precio del formulario a la línea del producto seleccionado en el carrito.
-function sincronizarLineaSeleccionada() {
-    const id = $('selectRepuestoOrden')?.value;
-    if (!id) return;
-    const l = lineasVenta.find(x => x.itemId === id);
-    if (!l) return;
-    const cant = num($('cantidadGastarOrden').value);
-    const precio = num($('precioVentaOrden').value);
-    let cambio = false;
-    if (cant > 0 && cant !== l.cantidad) { l.cantidad = Math.round(cant * 1000) / 1000; cambio = true; }
-    if (precio >= 0 && precio !== l.precio) { l.precio = precio; cambio = true; }
-    if (cambio) renderLineasVenta();
+function buscarVentaPagina(pagina) {
+    paginaVenta = Math.max(1, Number(pagina) || 1);
+    renderProductosVenta();
 }
 
-// Al elegir un producto o servicio se suma de inmediato al carrito con cantidad 1.
-// Si ya está en el carrito, el formulario muestra su cantidad y precio.
-function alCambiarItemVenta() {
-    const it = obtenerItem($('selectRepuestoOrden').value);
-    if (!it) { $('precioVentaOrden').value = ''; actualizarImporteLinea(); return; }
-    const existente = lineasVenta.find(l => l.itemId === it.id);
-    if (existente) {
-        $('cantidadGastarOrden').value = existente.cantidad;
-        $('precioVentaOrden').value = existente.precio;
-        actualizarImporteLinea();
-        return;
-    }
-    $('cantidadGastarOrden').value = 1;
-    $('precioVentaOrden').value = precioDeItem(it);
-    agregarProductoACarrito(it, 1);
-    actualizarImporteLinea();
+function cambiarPaginaVenta(pagina) {
+    paginaVenta = Math.max(1, Number(pagina) || 1);
+    renderProductosVenta();
+    const card = $('listaProductosVenta');
+    if (card && typeof card.scrollIntoView === 'function') card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-function calcTotalVenta() {
-    actualizarImporteLinea();
-    sincronizarLineaSeleccionada();
-}
-
-// Asegura que el producto elegido esté en el carrito con la cantidad y precio del formulario.
-function agregarItemManualACarrito() {
-    const id = $('selectRepuestoOrden').value;
-    if (!id) { Swal.fire({ icon: 'warning', title: 'Seleccione un producto o servicio' }); return false; }
+// Toque en un producto: se agrega al carrito (cantidad 1).
+function agregarProductoVenta(id) {
     const it = obtenerItem(id);
-    if (!it) return false;
-    const cant = num($('cantidadGastarOrden').value);
-    const precio = num($('precioVentaOrden').value);
-    if (!(cant > 0)) { Swal.fire({ icon: 'warning', title: 'Cantidad inválida', text: 'Ingrese una cantidad mayor a 0.' }); return false; }
-    if (precio < 0) { Swal.fire({ icon: 'warning', title: 'Precio inválido', text: 'Ingrese un precio unitario válido.' }); return false; }
-    const existente = lineasVenta.find(l => l.itemId === it.id);
-    if (existente) {
-        existente.cantidad = Math.round(cant * 1000) / 1000;
-        existente.precio = precio;
-        renderLineasVenta();
-    } else {
-        agregarProductoACarrito(it, cant, precio);
-    }
-    toast('success', `En la venta: ${it.nombre} × ${cant}`);
-    actualizarImporteLinea();
-    return true;
+    if (!it) return;
+    agregarProductoACarrito(it);
+    if (Number(it.cantidadActual) <= 0) toast('warning', `Sin stock: ${it.nombre} (agregado igual)`);
+    else toast('success', `En la venta: ${it.nombre}`);
+    renderProductosVenta();
 }
 
-async function procesarVentaManual() {
-    if (!lineasVenta.length) {
-        Swal.fire({ icon: 'warning', title: 'Carrito vacío', text: 'Seleccione al menos un producto para la venta.' });
+function renderProductosVenta() {
+    const cont = $('listaProductosVenta');
+    if (!cont) return;
+    const lista = productosVentaFiltrados();
+    const totalPag = Math.max(1, Math.ceil(lista.length / POR_PAGINA_VENTA));
+    if (paginaVenta > totalPag) paginaVenta = totalPag;
+    if (paginaVenta < 1) paginaVenta = 1;
+
+    const cnt = $('ventaProdCount');
+    if (cnt) cnt.textContent = `${lista.length} producto${lista.length === 1 ? '' : 's'}`;
+
+    const paginador = $('paginacionVenta');
+    if (!lista.length) {
+        cont.innerHTML = `<div class="empty">${ic('search')}<div>${inventario.length ? 'No se encontraron productos' : 'Todavía no hay productos registrados'}</div></div>`;
+        if (paginador) paginador.innerHTML = '';
         return;
     }
-    await registrarVentaCarrito();
+
+    const desde = (paginaVenta - 1) * POR_PAGINA_VENTA;
+    cont.innerHTML = lista.slice(desde, desde + POR_PAGINA_VENTA).map(p => {
+        const sinStock = Number(p.cantidadActual) <= 0;
+        const enCarrito = sum(lineasVenta.filter(l => l.itemId === p.id), l => l.cantidad);
+        return `<button type="button" class="venta-item${sinStock ? ' agotado' : ''}" onclick="agregarProductoVenta('${p.id}')">
+            ${miniaturaHTML(p)}
+            <span class="venta-item-info">
+                <b>${esc(p.nombre)}</b>
+                <small>${esc(p.codigo || 'sin código')} · Stock ${p.cantidadActual} ${esc(p.unidad)}${enCarrito ? ` · En venta: ${enCarrito}` : ''}</small>
+            </span>
+            <span class="venta-item-precio">${bs(precioDeItem(p))}</span>
+            <span class="venta-item-add">${ic('plus')}</span>
+        </button>`;
+    }).join('');
+
+    if (paginador) {
+        paginador.innerHTML = `
+            <button type="button" class="pager-btn" aria-label="Página anterior" ${paginaVenta <= 1 ? 'disabled' : ''} onclick="cambiarPaginaVenta(${paginaVenta - 1})">${ic('arrow')}</button>
+            <span class="pager-count">Página ${paginaVenta} de ${totalPag}</span>
+            <button type="button" class="pager-btn" aria-label="Página siguiente" ${paginaVenta >= totalPag ? 'disabled' : ''} onclick="cambiarPaginaVenta(${paginaVenta + 1})">${ic('arrow')}</button>`;
+    }
 }
 
 function ejecutarVenta(id, cant, precio, cliente = '', descuento = 0) {
@@ -1868,11 +1863,11 @@ function campoDeVenta(el) {
     const id = String(el.id || '');
     if (id === 'inputBarra' || id === 'buscadorRepuestos' || id === 'codigoRepuesto' || id === 'pfScan') return false;
     if (id === 'carritoCliente' || id === 'carritoDescuento') return true;
-    if (id === 'cantidadGastarOrden' || id === 'precioVentaOrden' || id === 'selectRepuestoOrden') return true;
+    if (id === 'buscadorVenta') return false;
     // Campos numéricos de la proforma: si el lector escribe ahí, se recupera la lectura.
     if (id === 'pfCantidad' || id === 'pfPrecio' || id === 'pfDescuentoLinea' || id === 'pfDescuento' || id === 'pfValidez') return true;
     const cls = String(el.className || '');
-    return cls.includes('cart-qty') || cls.includes('cart-price');
+    return cls.includes('cart-qty') || cls.includes('cart-price') || cls.includes('cart-desc');
 }
 // Quita del campo el texto que escribió el lector (si quedó pegado).
 // Se restaura lo que había antes de la ráfaga: en un campo numérico el lector solo
@@ -2056,12 +2051,6 @@ function agregarProductoACarrito(it, cantidad = 1, precioManual = null) {
         });
     }
     renderLineasVenta();
-    // Si es el producto elegido en Venta manual, mantiene sincronizada la cantidad del formulario.
-    if ($('selectRepuestoOrden')?.value === it.id) {
-        const linea = lineasVenta.find(l => l.itemId === it.id);
-        const inp = $('cantidadGastarOrden');
-        if (linea && inp) inp.value = linea.cantidad;
-    }
     return true;
 }
 function quitarLineaVenta(i) {
@@ -2072,19 +2061,11 @@ function cambiarCantidadCarrito(i, valor) {
     const l = lineasVenta[i]; if (!l) return;
     const v = num(valor);
     l.cantidad = v > 0 ? Math.round(v * 1000) / 1000 : 1;
-    if ($('selectRepuestoOrden')?.value === l.itemId) {
-        const inp = $('cantidadGastarOrden'); if (inp) inp.value = l.cantidad;
-        actualizarImporteLinea();
-    }
     renderLineasVenta();
 }
 function cambiarPrecioCarrito(i, valor) {
     const l = lineasVenta[i]; if (!l) return;
     l.precio = Math.max(0, num(valor));
-    if ($('selectRepuestoOrden')?.value === l.itemId) {
-        const inp = $('precioVentaOrden'); if (inp) inp.value = l.precio;
-        actualizarImporteLinea();
-    }
     renderLineasVenta();
 }
 // Descuento exacto (Bs) del producto cuando la venta tiene un solo ítem.
@@ -2209,8 +2190,6 @@ async function registrarVentaCarrito() {
     lineasVenta = [];
     const c = $('carritoCliente'); if (c) c.value = '';
     const d = $('carritoDescuento'); if (d) d.value = 0;
-    const cq = $('cantidadGastarOrden'); if (cq) cq.value = 1;
-    actualizarImporteLinea();
     persistir(); render();
     toast('success', `Venta registrada: ${bs(t.total)}`);
     // Deja el campo listo para escanear la próxima venta.

@@ -127,7 +127,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             agregarProductoACarrito, registrarVentaCarrito, totalesCarritoVenta,
             cambiarDescuentoLineaVenta, cambiarDescuentoLineaProforma, renderLineasVenta,
             irA, capturarEscaneoGlobal,
-            agregarItemManualACarrito, procesarVentaManual, calcTotalVenta, alCambiarItemVenta,
+            agregarProductoVenta, renderProductosVenta, cambiarPaginaVenta, buscarVentaPagina,
             procesarCodigo, procesarCodigoProforma, escanearAProforma,
             guardarBorradorProforma, restaurarBorradorProforma, descartarBorradorProforma, limpiarFormularioProforma,
             agregarProductoAProforma, convertirProformaAVenta, anularVenta, anularProforma,
@@ -827,62 +827,60 @@ function leerZip(buf) {
         assert.equal(t.lineasVenta.length, 0);
     });
 
-    await test('venta manual: al seleccionar productos se muestran en el carrito con su cantidad', async () => {
-        const { t, elements } = boot();
-        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 10, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
-        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 5, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
-        t.inventario.push(a, b);
+    await test('ventas: lista de productos de a 5 con paginador y toque para agregar al carrito', () => {
+        const { t, elements, document } = boot();
+        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 10, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, foto: '' });
+        for (let i = 1; i <= 12; i++) t.inventario.push(mk(i));
 
-        // Al elegir un producto se agrega de inmediato al carrito.
-        elements.get('selectRepuestoOrden').value = 'PROD-A';
-        t.alCambiarItemVenta();
+        t.renderProductosVenta();
+        const lista = document.getElementById('listaProductosVenta');
+        // 12 productos → 3 páginas de 5.
+        assert.match(document.getElementById('paginacionVenta').innerHTML, /Página 1 de 3/);
+        assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 5, 'muestra 5 productos');
+        assert.match(lista.innerHTML, /Producto 1/);
+        assert.doesNotMatch(lista.innerHTML, /Producto 6/);
+
+        // Página 2: los siguientes 5.
+        t.cambiarPaginaVenta(2);
+        assert.match(document.getElementById('paginacionVenta').innerHTML, /Página 2 de 3/);
+        assert.match(lista.innerHTML, /Producto 6/);
+        assert.doesNotMatch(lista.innerHTML, /Producto 1<|Producto 1 ·/);
+
+        // Última página: los 2 que quedan.
+        t.cambiarPaginaVenta(3);
+        assert.match(document.getElementById('paginacionVenta').innerHTML, /Página 3 de 3/);
+        assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 2);
+
+        // Tocar un producto lo suma al carrito.
+        t.agregarProductoVenta('P1');
         assert.equal(t.lineasVenta.length, 1);
-        assert.equal(t.lineasVenta[0].itemId, 'PROD-A');
+        assert.equal(t.lineasVenta[0].itemId, 'P1');
         assert.equal(t.lineasVenta[0].cantidad, 1);
+        t.agregarProductoVenta('P1');
+        assert.equal(t.lineasVenta[0].cantidad, 2, 'repetir suma cantidad');
 
-        // Cambiar la cantidad en el formulario actualiza la línea del carrito.
-        elements.get('cantidadGastarOrden').value = '4';
-        t.calcTotalVenta();
-        assert.equal(t.lineasVenta[0].cantidad, 4);
-
-        // Elegir otro producto suma otra línea al carrito.
-        elements.get('selectRepuestoOrden').value = 'PROD-B';
-        t.alCambiarItemVenta();
-        assert.equal(t.lineasVenta.length, 2);
-        elements.get('cantidadGastarOrden').value = '2';
-        t.calcTotalVenta();
-        assert.equal(t.lineasVenta[1].cantidad, 2);
-        assert.equal(t.totalesCarritoVenta().total, 4 * 8 + 2 * 20);
-
-        // Volver a elegir un producto ya cargado no lo duplica: sincroniza el formulario.
-        elements.get('selectRepuestoOrden').value = 'PROD-A';
-        t.alCambiarItemVenta();
-        assert.equal(t.lineasVenta.length, 2);
-        assert.equal(elements.get('cantidadGastarOrden').value, 4);
-
-        await t.procesarVentaManual();
-        assert.equal(t.ventas.length, 2);
-        assert.equal(a.cantidadActual, 6);
-        assert.equal(b.cantidadActual, 3);
-        assert.equal(t.lineasVenta.length, 0);
+        // El buscador filtra y vuelve a la página 1.
+        document.getElementById('buscadorVenta').value = 'Producto 12';
+        t.buscarVentaPagina(1);
+        assert.match(lista.innerHTML, /Producto 12/);
+        assert.match(document.getElementById('paginacionVenta').innerHTML, /Página 1 de 1/);
+        assert.equal(elements.get('ventaProdCount').textContent, '1 producto');
     });
 
-    await test('venta: productos manuales y escaneados se suman a la misma venta', async () => {
-        const { t, elements } = boot();
+    await test('venta: productos de la lista y escaneados se suman a la misma venta', async () => {
+        const { t } = boot();
         const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
         const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 5, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
         t.inventario.push(a, b);
 
-        elements.get('selectRepuestoOrden').value = 'PROD-A';
-        t.alCambiarItemVenta();                 // manual: Bujía x1
-        elements.get('cantidadGastarOrden').value = '2';
-        t.calcTotalVenta();                     // manual: Bujía x2
-        await t.procesarCodigo('B1');           // escaneo: Aceite x1
+        t.agregarProductoVenta('PROD-A');        // lista: Bujía x1
+        t.agregarProductoVenta('PROD-A');        // lista: Bujía x2
+        await t.procesarCodigo('B1');            // escaneo: Aceite x1
         assert.equal(t.lineasVenta.length, 2);
         assert.equal(t.lineasVenta[0].cantidad, 2);
         assert.equal(t.lineasVenta[1].itemId, 'PROD-B');
 
-        await t.procesarVentaManual();
+        await t.registrarVentaCarrito();
         assert.equal(t.ventas.length, 2);
         assert.equal(a.cantidadActual, 3);
         assert.equal(b.cantidadActual, 4);
