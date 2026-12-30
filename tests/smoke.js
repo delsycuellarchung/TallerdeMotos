@@ -817,13 +817,13 @@ function leerZip(buf) {
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 1 de 2/);
         assert.equal((lista.innerHTML.match(/class="picker-row( agotado)?"/g) || []).length, 5, 'muestra 5 por página');
         assert.match(lista.innerHTML, /picker-codigo">C1<\/td>/);
-        assert.match(lista.innerHTML, /<td>Yamaha<\/td>/);
-        assert.match(lista.innerHTML, /<td>u\.<\/td>/);
+        assert.match(lista.innerHTML, /<td data-label="Marca">Yamaha<\/td>/);
+        assert.match(lista.innerHTML, /<td data-label="U\.M\.">u\.<\/td>/);
         // Encabezados del picker: todas las columnas de la imagen de referencia.
         assert.match(lista.innerHTML, /<th class="num">Nº<\/th><th>Código<\/th><th>Producto<\/th><th>U\.M\.<\/th><th>Marca<\/th><th class="num">Cant\.<\/th><th class="num">Precio<\/th><th class="num">Total<\/th><th class="num">Dscto\.<\/th><th class="num">Importe<\/th>/);
         // Cant. × Precio = Total; Dscto. es el monto fijo guardado; Importe = Total − Dscto.
-        assert.match(lista.innerHTML, /class="num">5<\/td><td class="num picker-precio">Bs 10,00<\/td><td class="num">Bs 50,00<\/td><td class="num">Bs 0,00<\/td><td class="num picker-importe">Bs 50,00<\/td>/);
-        assert.match(lista.innerHTML, /class="num">5<\/td><td class="num picker-precio">Bs 10,00<\/td><td class="num">Bs 50,00<\/td><td class="num">Bs 3,00<\/td><td class="num picker-importe">Bs 47,00<\/td>/, 'el descuento guardado (Producto 2) se resta del total');
+        assert.match(lista.innerHTML, /class="num">5<\/td><td data-label="Precio" class="num picker-precio">Bs 10,00<\/td><td data-label="Total" class="num">Bs 50,00<\/td><td data-label="Dscto\." class="num">Bs 0,00<\/td><td data-label="Importe" class="num picker-importe">Bs 50,00<\/td>/);
+        assert.match(lista.innerHTML, /class="num">5<\/td><td data-label="Precio" class="num picker-precio">Bs 10,00<\/td><td data-label="Total" class="num">Bs 50,00<\/td><td data-label="Dscto\." class="num">Bs 3,00<\/td><td data-label="Importe" class="num picker-importe">Bs 47,00<\/td>/, 'el descuento guardado (Producto 2) se resta del total');
 
         t.cambiarPaginaProforma(2);
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 2 de 2/);
@@ -962,11 +962,11 @@ function leerZip(buf) {
         assert.doesNotMatch(lista.innerHTML, /Producto 6/);
         // Cada fila muestra todos los campos: código, marca, U.M., Cant., Precio, Total, Dscto. e Importe.
         assert.match(lista.innerHTML, /picker-codigo">C1<\/td>/);
-        assert.match(lista.innerHTML, /<td>NGK<\/td>/);
-        assert.match(lista.innerHTML, /<td>u\.<\/td>/);
+        assert.match(lista.innerHTML, /<td data-label="Marca">NGK<\/td>/);
+        assert.match(lista.innerHTML, /<td data-label="U\.M\.">u\.<\/td>/);
         assert.match(lista.innerHTML, /<th class="num">Nº<\/th><th>Código<\/th><th>Producto<\/th><th>U\.M\.<\/th><th>Marca<\/th><th class="num">Cant\.<\/th><th class="num">Precio<\/th><th class="num">Total<\/th><th class="num">Dscto\.<\/th><th class="num">Importe<\/th>/);
         // Producto 1: Cant. 10 × Precio Bs 8,00 = Bs 80,00; Dscto. guardado Bs 5,00; Importe Bs 75,00.
-        assert.match(lista.innerHTML, /class="num">10<\/td><td class="num picker-precio">Bs 8,00<\/td><td class="num">Bs 80,00<\/td><td class="num">Bs 5,00<\/td><td class="num picker-importe">Bs 75,00<\/td>/);
+        assert.match(lista.innerHTML, /class="num">10<\/td><td data-label="Precio" class="num picker-precio">Bs 8,00<\/td><td data-label="Total" class="num">Bs 80,00<\/td><td data-label="Dscto\." class="num">Bs 5,00<\/td><td data-label="Importe" class="num picker-importe">Bs 75,00<\/td>/);
 
         // Página 2: los siguientes 5.
         t.cambiarPaginaVenta(2);
@@ -1026,10 +1026,10 @@ function leerZip(buf) {
 
         // Ventas recientes muestra los mismos campos que las otras tablas.
         const recientes = elements.get('tablaVentas').innerHTML;
-        assert.match(recientes, /<td>A1<\/td>/, 'código');
+        assert.match(recientes, /<td data-label="Código">A1<\/td>/, 'código');
         assert.match(recientes, /Bujía/, 'producto');
-        assert.match(recientes, /<td>NGK<\/td>/, 'marca');
-        assert.match(recientes, /<td>B1<\/td>/, 'código del escaneado');
+        assert.match(recientes, /<td data-label="Marca">NGK<\/td>/, 'marca');
+        assert.match(recientes, /<td data-label="Código">B1<\/td>/, 'código del escaneado');
     });
 
     await test('escáner: el lector físico agrega el producto aunque el foco no esté en el campo', async () => {

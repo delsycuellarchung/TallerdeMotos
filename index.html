@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css?v=15">
+    <link rel="stylesheet" href="style.css?v=16">
     <script src="vendor/html5-qrcode.min.js" type="text/javascript" onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode'"></script>
     <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'"></script>
     <script src="vendor/sweetalert2.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/sweetalert2@11'"></script>
@@ -419,7 +419,6 @@
                     <div class="card card-brass scan-card">
                         <div class="scan-bar">
                             <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escáner de código de barras</h3></div>
-                            <label class="lbl" id="etiquetaModoLector">Lector USB o ingreso manual</label>
                             <div class="inline scan-inline">
                                 <input type="text" id="inputBarra" placeholder="Escanee el código y Enter" autocomplete="off">
                                 <button class="btn btn-primary btn-fit" onclick="enviarCodigoManual()">Buscar</button>
@@ -450,7 +449,7 @@
                             <span class="chip" id="carritoCount">0 ítems</span>
                         </div>
                         <div class="table-wrap">
-                            <table class="table">
+                            <table class="table cart-table">
                                 <thead><tr><th class="num">N°</th><th>Código</th><th>Producto</th><th>U.M.</th><th>Marca</th><th class="num">Cant.</th><th class="num">P. unit.</th><th class="num">Total</th><th class="num">Desc.</th><th class="num">Importe</th><th></th></tr></thead>
                                 <tbody id="tablaLineasVenta"></tbody>
                             </table>
@@ -482,7 +481,7 @@
                             <span class="chip" id="totalVentasHoy">Hoy: Bs 0.00</span>
                         </div>
                         <div class="table-wrap">
-                            <table class="table">
+                            <table class="table recent-table">
                                 <thead>
                                     <tr><th>Fecha</th><th>Código</th><th>Producto</th><th>U.M.</th><th>Marca</th><th class="num">Cant.</th><th class="num">P. unit.</th><th class="num">Desc.</th><th class="num">Total</th><th></th></tr>
                                 </thead>
@@ -626,7 +625,6 @@
                     <div class="card card-brass scan-card">
                         <div class="scan-bar">
                             <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escanear producto</h3></div>
-                            <label class="lbl" id="etiquetaModoProforma">Lector USB o ingreso manual</label>
                             <div class="inline scan-inline">
                                 <input type="text" id="pfScan" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
                                 <button class="btn btn-primary btn-fit" onclick="escanearAProforma()">Añadir</button>
@@ -715,7 +713,7 @@
                     <div class="card">
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-list"/></svg></span>Detalle de la proforma</h3></div>
                         <div class="table-wrap">
-                            <table class="table">
+                            <table class="table cart-table">
                                 <thead><tr><th class="num">N°</th><th>Código</th><th>Producto</th><th>U.M.</th><th>Marca</th><th class="num">Cant.</th><th class="num">P. unit.</th><th class="num">Total</th><th class="num">Desc.</th><th class="num">Importe</th><th></th></tr></thead>
                                 <tbody id="tablaLineasProforma"></tbody>
                             </table>
@@ -748,7 +746,7 @@
                     <div class="card">
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-history"/></svg></span>Proformas emitidas</h3></div>
                         <div class="table-wrap">
-                            <table class="table">
+                            <table class="table recent-table issued-table">
                                 <thead><tr><th>N°</th><th>Fecha</th><th>Cliente</th><th class="num">Total</th><th></th></tr></thead>
                                 <tbody id="tablaProformas"></tbody>
                             </table>
@@ -807,6 +805,6 @@
     </div>
 </div>
 
-<script src="app.js?v=36"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

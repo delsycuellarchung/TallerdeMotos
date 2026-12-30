@@ -948,8 +948,9 @@ function esDispositivoMovil() {
         && window.matchMedia('(pointer: coarse)').matches;
 }
 
-// ¿Este dispositivo puede escanear con la cámara? Se muestra en pantalla para
-// que se sepa de un vistazo con qué se va a escanear.
+// ¿Este dispositivo puede escanear con la cámara? Solo se avisa en pantalla
+// cuando NO puede (error real); cuando sí puede no se muestra ningún banner:
+// basta el botón «Escanear con cámara» y la etiqueta del campo.
 function estadoEscanerDispositivo() {
     const movil = esDispositivoMovil();
     const apiCamara = typeof navigator !== 'undefined' && navigator.mediaDevices
@@ -957,13 +958,13 @@ function estadoEscanerDispositivo() {
     const conexionSegura = typeof window === 'undefined' || window.isSecureContext !== false;
     const libreria = typeof Html5Qrcode !== 'undefined';
     if (!movil) {
-        // En computadora no se muestra aviso: la etiqueta del campo ya dice "Lector USB o ingreso manual".
+        // En computadora no se muestra aviso: el campo se usa con la pistola lectora.
         return { tipo: 'pistola', icono: 'barcode', texto: '' };
     }
     if (!libreria) return { tipo: 'aviso', icono: 'alert', texto: 'Este dispositivo no puede usar la cámara: no se cargó el lector.' };
     if (!conexionSegura) return { tipo: 'aviso', icono: 'alert', texto: 'Este dispositivo no puede usar la cámara: hay que abrir el sistema con https.' };
     if (!apiCamara) return { tipo: 'aviso', icono: 'alert', texto: 'Este dispositivo no puede usar la cámara: el navegador no la permite.' };
-    return { tipo: 'camara', icono: 'camera', texto: 'Cámara lista: en este dispositivo se escanea con la cámara.' };
+    return { tipo: 'camara', icono: 'camera', texto: '' };
 }
 
 function pintarModoEscaneo() {
@@ -975,11 +976,6 @@ function pintarModoEscaneo() {
         el.style.display = '';
         el.className = 'scan-modo ' + e.tipo;
         el.innerHTML = ic(e.icono) + `<span>${esc(e.texto)}</span>`;
-    });
-    ['etiquetaModoLector', 'etiquetaModoProforma'].forEach(id => {
-        const etiqueta = $(id);
-        if (!etiqueta) return;
-        etiqueta.textContent = e.tipo === 'camara' ? 'Cámara del celular o ingreso manual' : 'Lector USB o ingreso manual';
     });
 }
 
@@ -1617,13 +1613,13 @@ function filaPickerHTML(p, numero, handler, esServicio) {
         + `<td class="num">${numero}</td>`
         + `<td class="picker-codigo">${esc(p.codigo || '—')}</td>`
         + `<td class="picker-nombre">${esc(p.nombre)}</td>`
-        + `<td>${esc(p.unidad || '—')}</td>`
-        + `<td>${esc(marca)}</td>`
-        + `<td class="num">${cant === null ? '—' : cant}</td>`
-        + `<td class="num picker-precio">${bs(precio)}</td>`
-        + `<td class="num">${bs(total)}</td>`
-        + `<td class="num">${bs(dscto)}</td>`
-        + `<td class="num picker-importe">${bs(importe)}</td>`
+        + `<td data-label="U.M.">${esc(p.unidad || '—')}</td>`
+        + `<td data-label="Marca">${esc(marca)}</td>`
+        + `<td data-label="Cant." class="num">${cant === null ? '—' : cant}</td>`
+        + `<td data-label="Precio" class="num picker-precio">${bs(precio)}</td>`
+        + `<td data-label="Total" class="num">${bs(total)}</td>`
+        + `<td data-label="Dscto." class="num">${bs(dscto)}</td>`
+        + `<td data-label="Importe" class="num picker-importe">${bs(importe)}</td>`
         + `<td class="picker-add-cell"><button type="button" class="picker-add" title="Agregar" aria-label="Agregar ${esc(p.nombre)}" onclick="event.stopPropagation();${handler}('${p.id}')">${ic('plus')}</button></td>`
         + `</tr>`;
 }
@@ -1815,15 +1811,15 @@ function renderVentas() {
                 ? ` (${Math.min(100, Math.max(0, Number(v.descuentoPct)))}%)`
                 : (v.descuentoTipo === 'porcentaje' && v.descuento != null ? ` (${Math.min(100, Math.max(0, Number(v.descuento) || 0))}%)` : '');
             return `<tr>
-            <td class="date-cell">${fmtFecha(v.fecha)}</td>
-            <td>${esc(codigo)}</td>
+            <td data-label="Fecha" class="date-cell">${fmtFecha(v.fecha)}</td>
+            <td data-label="Código">${esc(codigo)}</td>
             <td><b>${esc(v.nombre)}</b>${v.cliente ? `<br><small style="color:var(--muted)">${esc(v.cliente)}</small>` : ''}</td>
-            <td>${esc(v.unidad || '—')}</td>
-            <td>${esc(marca)}</td>
-            <td class="num">${v.cantidad}</td>
-            <td class="num">${bs(v.precioUnit)}</td>
-            <td class="num">${v.descuentoMonto ? `-${bs(v.descuentoMonto)}${pctDescuento}` : '—'}</td>
-            <td class="num"><b>${bs(v.total)}</b></td>
+            <td data-label="U.M.">${esc(v.unidad || '—')}</td>
+            <td data-label="Marca">${esc(marca)}</td>
+            <td data-label="Cant." class="num">${v.cantidad}</td>
+            <td data-label="P. unit." class="num">${bs(v.precioUnit)}</td>
+            <td data-label="Desc." class="num">${v.descuentoMonto ? `-${bs(v.descuentoMonto)}${pctDescuento}` : '—'}</td>
+            <td data-label="Total" class="num"><b>${bs(v.total)}</b></td>
             <td style="white-space:nowrap"><button class="icon-btn" title="Imprimir nota de venta" onclick="imprimirNotaVenta('${v.id}')">${ic('printer')}</button><button class="icon-btn" title="Anular venta" onclick="anularVenta('${v.id}')">${ic('undo')}</button><button class="icon-btn" title="Eliminar venta" onclick="eliminarVenta('${v.id}')">${ic('trash')}</button></td></tr>`;
         }).join('')
         : '<tr><td colspan="10" class="empty">Aún no se registraron ventas.</td></tr>';
@@ -2227,13 +2223,13 @@ function renderLineasVenta() {
                 <td><b>${esc(l.nombre)}</b></td>
                 <td>${esc(l.unidad || '—')}</td>
                 <td>${esc(l.marca || (l.esServicio ? 'Servicio' : '—'))}</td>
-                <td class="num"><input type="number" class="cart-qty" value="${l.cantidad}" min="0.01" step="any" onchange="cambiarCantidadCarrito(${i}, this.value)"></td>
-                <td class="num"><input type="number" class="cart-price" value="${l.precio}" min="0" step="any" onchange="cambiarPrecioCarrito(${i}, this.value)"></td>
-                <td class="num">${bs(bruto)}</td>
-                <td class="num">${unaLinea
+                <td data-label="Cant." class="num"><input type="number" class="cart-qty" value="${l.cantidad}" min="0.01" step="any" onchange="cambiarCantidadCarrito(${i}, this.value)"></td>
+                <td data-label="P. unit." class="num"><input type="number" class="cart-price" value="${l.precio}" min="0" step="any" onchange="cambiarPrecioCarrito(${i}, this.value)"></td>
+                <td data-label="Total" class="num">${bs(bruto)}</td>
+                <td data-label="Desc." class="num">${unaLinea
                     ? `<input type="number" class="cart-desc" value="${desc}" min="0" step="any" aria-label="Descuento (Bs)" onchange="cambiarDescuentoLineaVenta(${i}, this.value)">`
                     : (desc > 0 ? bs(desc) : '—')}</td>
-                <td class="num"><b>${bs(bruto - desc)}</b></td>
+                <td data-label="Importe" class="num"><b>${bs(bruto - desc)}</b></td>
                 <td><button class="icon-btn" title="Quitar" onclick="quitarLineaVenta(${i})">${ic('x')}</button></td>
             </tr>`;
         }).join('')
@@ -2895,11 +2891,11 @@ function renderLineasProforma() {
                 <td><b>${esc(l.nombre)}</b></td>
                 <td>${esc(l.unidad || '—')}</td>
                 <td>${esc(l.marca || (l.esServicio ? 'Servicio' : '—'))}</td>
-                <td class="num">${l.cantidad}</td>
-                <td class="num">${bs(l.precio)}</td>
-                <td class="num">${bs(bruto)}</td>
-                <td class="num">${celdaDesc}</td>
-                <td class="num"><b>${bs(importe)}</b></td>
+                <td data-label="Cant." class="num">${l.cantidad}</td>
+                <td data-label="P. unit." class="num">${bs(l.precio)}</td>
+                <td data-label="Total" class="num">${bs(bruto)}</td>
+                <td data-label="Desc." class="num">${celdaDesc}</td>
+                <td data-label="Importe" class="num"><b>${bs(importe)}</b></td>
                 <td><button class="icon-btn" title="Quitar" onclick="quitarLineaProforma(${i})">${ic('x')}</button></td>
             </tr>`;
         }).join('')
@@ -3881,8 +3877,8 @@ function renderProformas() {
                 `<button class="icon-btn" title="Eliminar" onclick="eliminarProforma('${p.id}')">${ic('trash')}</button>`
             ].join('');
             return `<tr>
-            <td><b>${esc(p.numero)}</b>${estado}</td><td class="date-cell">${fmtDia(p.fecha)}</td><td>${esc(p.cliente)}</td>
-            <td class="num"><b>${bs(p.total)}</b></td>
+            <td><b>${esc(p.numero)}</b>${estado}</td><td data-label="Fecha" class="date-cell">${fmtDia(p.fecha)}</td><td>${esc(p.cliente)}</td>
+            <td data-label="Total" class="num"><b>${bs(p.total)}</b></td>
             <td style="white-space:nowrap">${acciones}</td></tr>`;
         }).join('')
         : '<tr><td colspan="5" class="empty">Aún no se emitieron proformas.</td></tr>';

@@ -1380,3 +1380,177 @@ body {
     #view-ventas .table { min-width: 700px; }
 }
 
+/* ================= VENTAS/PROFORMAS EN CELULAR: tablas como tarjetas =================
+   ≤760px las tablas de 10-11 columnas son ilegibles (montos partidos por
+   carácter, «+» cortado): cada fila pasa a tarjeta apilada sin scroll
+   horizontal. ≥761px no cambia nada: rigen las tablas de escritorio. */
+@media (max-width: 760px) {
+    /* Escáner: input a todo ancho; Buscar y cámara 50/50 en la fila siguiente.
+       display:contents deja los hijos de .scan-inline como ítems de .scan-bar. */
+    .scan-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+    .scan-bar .card-head { grid-column: 1 / -1; }
+    .scan-bar .lbl { grid-column: 1 / -1; }
+    .scan-inline { display: contents; }
+    .scan-inline input { grid-column: 1 / -1; min-width: 0; min-height: 44px; }
+    .scan-bar .scan-inline .btn-fit { grid-column: 1; width: 100%; margin-bottom: 0; min-height: 44px; justify-content: center; }
+    .scan-camera-btn { grid-column: 2; width: 100%; min-height: 44px; justify-content: center; }
+
+    /* Contenedores: sin scroll interno ni borde de tabla; la tarjeta es la fila. */
+    #view-ventas .table-wrap, #view-proformas .table-wrap,
+    .picker-wrap {
+        overflow: visible; border: none; border-radius: 0; background: transparent;
+    }
+    .picker-table, .cart-table, .recent-table { display: block; width: 100%; min-width: 0; }
+    /* La regla ≤640px de arriba pone min-width:700px a las tablas de Ventas:
+       con esta especificidad (id+clase) se anula solo en las tarjetas. */
+    #view-ventas .cart-table, #view-ventas .recent-table { min-width: 0; }
+    .picker-table colgroup, .cart-table colgroup, .recent-table colgroup { display: none; }
+    .picker-table thead, .cart-table thead, .recent-table thead { display: none; }
+    .picker-table tbody, .cart-table tbody, .recent-table tbody { display: block; }
+    .picker-table td, .cart-table td, .recent-table td {
+        border-bottom: none; padding: 2px 4px; min-width: 0;
+    }
+    .picker-table .num, .cart-table .num, .recent-table .num { text-align: left; }
+    .picker-row, .cart-table tbody tr, .recent-table tbody tr {
+        display: grid; border: 1px solid var(--line); border-radius: 12px; background: #fff;
+        padding: 10px 12px; margin-bottom: 10px; column-gap: 6px; row-gap: 6px;
+    }
+    /* Estado vacío: una sola celda a todo ancho, texto completo sin truncar. */
+    .cart-table tbody tr:has(> td[colspan]), .recent-table tbody tr:has(> td[colspan]) { display: block; }
+    .cart-table td[colspan], .recent-table td[colspan] {
+        display: block; white-space: normal; overflow-wrap: anywhere; text-align: center;
+    }
+
+    /* Celdas estadística: etiqueta tiny sobre el valor (data-label). */
+    .picker-table td[data-label], .recent-table td[data-label] {
+        display: flex; flex-direction: column; gap: 1px;
+    }
+    .picker-table td[data-label]::before, .recent-table td[data-label]::before,
+    .cart-table td[data-label]::before {
+        content: attr(data-label); font-size: 9.5px; font-weight: 600;
+        letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+    }
+
+    /* Picker: Nº+Código y «+» arriba; nombre; U.M./Marca/Cant.;
+       Precio/Total y Dscto./Importe en 2×2 (a 360px «Bs 2.600,00» no entra
+       en 4 mini-columnas sin partirse: verificado en captura). */
+    .picker-table .picker-row {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        grid-template-areas:
+            "num code code add"
+            "name name name name"
+            "um marca marca cant"
+            "precio precio total total"
+            "dscto dscto importe importe";
+    }
+    .picker-table td:nth-child(1) { grid-area: num; align-self: center; font-weight: 600; }
+    .picker-table td:nth-child(1)::before { content: "# "; color: var(--muted); font-size: 11px; }
+    .picker-table td:nth-child(2) {
+        grid-area: code; align-self: center; white-space: nowrap;
+        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11.5px;
+    }
+    .picker-table td:nth-child(3) { grid-area: name; font-size: 15px; font-weight: 700; overflow-wrap: break-word; }
+    .picker-table td:nth-child(4) { grid-area: um; }
+    .picker-table td:nth-child(5) { grid-area: marca; }
+    .picker-table td:nth-child(6) { grid-area: cant; }
+    .picker-table td:nth-child(7) { grid-area: precio; }
+    .picker-table td:nth-child(8) { grid-area: total; }
+    .picker-table td:nth-child(9) { grid-area: dscto; }
+    .picker-table td:nth-child(10) { grid-area: importe; }
+    .picker-table td:nth-child(4), .picker-table td:nth-child(5), .picker-table td:nth-child(6),
+    .picker-table td:nth-child(7), .picker-table td:nth-child(8), .picker-table td:nth-child(9),
+    .picker-table td:nth-child(10) { font-size: 12.5px; white-space: nowrap; }
+    .picker-table td:nth-child(11) { grid-area: add; justify-self: end; align-self: center; }
+    .picker-table .picker-add { width: 44px; height: 44px; }
+    .picker-table .picker-add .ic { width: 18px; height: 18px; }
+
+    /* Carrito/detalle: producto y ×; código/U.M./marca; Cant./P.unit./Desc.;
+       Total e Importe prominente. El Nº se oculta (no aporta en la tarjeta). */
+    .cart-table tbody tr {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-areas:
+            "nombre nombre nombre nombre nombre del"
+            "code code code um marca marca"
+            "cant cant precio precio desc desc"
+            "total total total importe importe importe";
+    }
+    .cart-table td:nth-child(1) { display: none; }
+    .cart-table td:nth-child(2) {
+        grid-area: code; align-self: center; color: var(--muted); font-size: 11.5px;
+        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; white-space: nowrap;
+    }
+    .cart-table td:nth-child(3) { grid-area: nombre; font-size: 15px; overflow-wrap: break-word; }
+    .cart-table td:nth-child(4), .cart-table td:nth-child(5) {
+        grid-area: um; color: var(--muted); font-size: 12.5px; overflow-wrap: break-word;
+    }
+    .cart-table td:nth-child(5) { grid-area: marca; }
+    .cart-table td:nth-child(6) { grid-area: cant; }
+    .cart-table td:nth-child(7) { grid-area: precio; }
+    .cart-table td:nth-child(9) { grid-area: desc; }
+    .cart-table td:nth-child(6), .cart-table td:nth-child(7), .cart-table td:nth-child(9) {
+        display: flex; flex-direction: column; gap: 4px;
+    }
+    .cart-table td:nth-child(6) input, .cart-table td:nth-child(7) input,
+    .cart-table td:nth-child(9) input {
+        width: 100%; min-height: 44px; margin: 0; padding: 6px 8px; font-size: 16px;
+    }
+    /* Los anchos fijos de escritorio (64/90px) usan id: se igualan aquí. */
+    #cardCarritoVenta .cart-qty, #cardCarritoVenta .cart-price, #cardCarritoVenta .cart-desc,
+    #tablaLineasProforma .pf-desc { width: 100%; }
+    .cart-table td:nth-child(8) {
+        grid-area: total; display: flex; flex-direction: column; gap: 1px;
+        font-size: 12.5px; white-space: nowrap;
+    }
+    .cart-table td:nth-child(10) {
+        grid-area: importe; display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+        font-size: 16px; white-space: nowrap;
+    }
+    .cart-table td:nth-child(11) { grid-area: del; justify-self: end; }
+    .cart-table td:nth-child(11) .icon-btn, .recent-table .icon-btn {
+        min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center;
+    }
+
+    /* Ventas recientes: producto; fecha/código; U.M./marca/cant.; precio/desc./total; acciones. */
+    .recent-table:not(.issued-table) tbody tr {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-areas:
+            "nombre nombre nombre nombre nombre nombre"
+            "fecha fecha fecha codigo codigo codigo"
+            "um um marca marca cant cant"
+            "precio precio desc desc total total"
+            "acciones acciones acciones acciones acciones acciones";
+    }
+    .recent-table:not(.issued-table) td:nth-child(1) { grid-area: fecha; white-space: normal; font-size: 12px; }
+    .recent-table:not(.issued-table) td:nth-child(2) {
+        grid-area: codigo; font-size: 11.5px; white-space: nowrap;
+        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    }
+    .recent-table:not(.issued-table) td:nth-child(3) { grid-area: nombre; font-size: 14.5px; overflow-wrap: break-word; }
+    .recent-table:not(.issued-table) td:nth-child(4) { grid-area: um; }
+    .recent-table:not(.issued-table) td:nth-child(5) { grid-area: marca; }
+    .recent-table:not(.issued-table) td:nth-child(6) { grid-area: cant; }
+    .recent-table:not(.issued-table) td:nth-child(7) { grid-area: precio; }
+    .recent-table:not(.issued-table) td:nth-child(8) { grid-area: desc; }
+    .recent-table:not(.issued-table) td:nth-child(9) { grid-area: total; font-size: 14px; }
+    .recent-table:not(.issued-table) td:nth-child(10) { grid-area: acciones; }
+    .recent-table:not(.issued-table) td:nth-child(4), .recent-table:not(.issued-table) td:nth-child(5),
+    .recent-table:not(.issued-table) td:nth-child(6), .recent-table:not(.issued-table) td:nth-child(7),
+    .recent-table:not(.issued-table) td:nth-child(8), .recent-table:not(.issued-table) td:nth-child(9) {
+        font-size: 12.5px; white-space: nowrap; overflow-wrap: normal;
+    }
+
+    /* Proformas emitidas: nº/fecha; cliente; total y acciones. */
+    .issued-table tbody tr {
+        grid-template-columns: repeat(6, minmax(0, 1fr));
+        grid-template-areas:
+            "numero numero numero fecha fecha fecha"
+            "cliente cliente cliente cliente cliente cliente"
+            "total total acciones acciones acciones acciones";
+    }
+    .issued-table td:nth-child(1) { grid-area: numero; font-size: 14px; overflow-wrap: break-word; }
+    .issued-table td:nth-child(2) { grid-area: fecha; }
+    .issued-table td:nth-child(3) { grid-area: cliente; font-size: 14.5px; overflow-wrap: break-word; }
+    .issued-table td:nth-child(4) { grid-area: total; font-size: 14px; white-space: nowrap; }
+    .issued-table td:nth-child(5) { grid-area: acciones; justify-self: end; }
+}
+
