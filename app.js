@@ -853,15 +853,24 @@ function cambiarTab(tab) {
 function calcMargenForm() {
     const c = num($('precioCompra').value), v = num($('precioVenta').value);
     const cant = num($('cantidadActual')?.value);
-    // Importe: lo mismo que sale en la proforma y en el Excel (valor de compra,
-    // valor de venta y ganancia total de la cantidad cargada).
+    // Costo total / Importe de venta / Ganancia: los mismos valores que se usan
+    // en la proforma y en el Excel, para la cantidad cargada.
+    const costoTotal = cant * c, ventaTotal = cant * v, gananciaTotal = ventaTotal - costoTotal;
+    const poner = (id, valor) => {
+        const el = $(id);
+        if (!el) return;
+        el.value = (cant > 0 && (c || v)) ? dosDec(valor) : '';
+        if (el.classList && id === 'gananciaTotal') el.classList.toggle('neg', cant > 0 && gananciaTotal < 0);
+    };
+    poner('importeCosto', costoTotal);
+    poner('importeVenta', ventaTotal);
+    poner('gananciaTotal', gananciaTotal);
     const elImp = $('importeForm');
     if (elImp) {
         if (!(cant > 0) || (!c && !v)) {
             elImp.textContent = 'Costo total: — · Importe de venta: — · Ganancia total: —';
             elImp.classList.remove('neg');
         } else {
-            const costoTotal = cant * c, ventaTotal = cant * v, gananciaTotal = ventaTotal - costoTotal;
             elImp.textContent = `Costo total: ${bs(costoTotal)} · Importe de venta: ${bs(ventaTotal)} · Ganancia total: ${bs(gananciaTotal)}`;
             elImp.classList.toggle('neg', gananciaTotal < 0);
         }

@@ -297,10 +297,10 @@ function leerZip(buf) {
         document.getElementById('precioCompra').value = '10';
         document.getElementById('precioVenta').value = '25';
         t.calcMargenForm();
-        const importe = document.getElementById('importeForm').textContent;
-        assert.match(importe, /Costo total: Bs 40/);
-        assert.match(importe, /Importe de venta: Bs 100/);
-        assert.match(importe, /Ganancia total: Bs 60/);
+        const campo = id => document.getElementById(id).value;
+        assert.match(campo('importeCosto'), /40[,.]00/, 'costo total 4 × 10');
+        assert.match(campo('importeVenta'), /100[,.]00/, 'importe de venta 4 × 25');
+        assert.match(campo('gananciaTotal'), /60[,.]00/, 'ganancia total');
         assert.match(document.getElementById('margenForm').textContent, /Margen: 60\.0%/);
 
         // La tarjeta del inventario muestra el importe y los datos del producto.

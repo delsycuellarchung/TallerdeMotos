@@ -950,6 +950,7 @@ body {
 #cardProducto .frow { display: grid; gap: 14px 16px; }
 #cardProducto .frow.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #cardProducto .frow.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#cardProducto .frow.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 #cardProducto .field { min-width: 0; }
 #cardProducto .field input, #cardProducto .field select { margin-bottom: 0; }
 #cardProducto .field .btn-fit { margin-bottom: 0; }
