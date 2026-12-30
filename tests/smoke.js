@@ -122,7 +122,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             get lineasVenta() { return lineasVenta; },
             persistir, cargarDatosTaller, calcSplitTrabajo, calcMargenForm, toggleMenu, cerrarMenu, render, mov,
             actualizarUsuarioEncabezado, leerUsuarioSesion, cerrarSesionApp,
-            renderInventario, renderTrabajadores, agregarTrabajador, cambiarFiltroTrabajador,
+            agregarRepuesto, renderInventario, renderTrabajadores, agregarTrabajador, cambiarFiltroTrabajador,
             renderTrabajos, cambiarEstadoTrabajo, registrarTrabajo,
             agregarProductoACarrito, registrarVentaCarrito, totalesCarritoVenta,
             cambiarDescuentoLineaVenta, cambiarDescuentoLineaProforma, renderLineasVenta,
@@ -291,17 +291,24 @@ function leerZip(buf) {
         assert.equal(t.inventario[0].cantidadActual, 5.5);
     });
 
-    await test('registro de producto: muestra importe (costo total, venta total y ganancia)', () => {
+    await test('registro de producto: costo total, descuento y importe', () => {
         const { t, document } = boot();
+        const campo = id => document.getElementById(id).value;
         document.getElementById('cantidadActual').value = '4';
         document.getElementById('precioCompra').value = '10';
         document.getElementById('precioVenta').value = '25';
+        document.getElementById('descuentoProducto').value = '0';
         t.calcMargenForm();
-        const campo = id => document.getElementById(id).value;
         assert.match(campo('importeCosto'), /40[,.]00/, 'costo total 4 × 10');
-        assert.match(campo('importeVenta'), /100[,.]00/, 'importe de venta 4 × 25');
-        assert.match(campo('gananciaTotal'), /60[,.]00/, 'ganancia total');
+        assert.match(campo('importeVenta'), /100[,.]00/, 'importe 4 × 25');
         assert.match(document.getElementById('margenForm').textContent, /Margen: 60\.0%/);
+
+        // Descuento por defecto: se resta del importe.
+        document.getElementById('descuentoProducto').value = '5';
+        t.calcMargenForm();
+        assert.match(campo('importeVenta'), /95[,.]00/, 'importe con descuento');
+        document.getElementById('descuentoProducto').value = '0';
+        t.calcMargenForm();
 
         // La tarjeta del inventario muestra el importe y los datos del producto.
         t.inventario.push({ id: 'P1', nombre: 'Filtro', cantidadActual: 2, precioCompra: 10, precioVenta: 25, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C1', marca: 'NGK', codigoInterno: 'REP-1', foto: '' });
@@ -310,6 +317,30 @@ function leerZip(buf) {
         assert.match(html, /Marca NGK/);
         assert.match(html, /Cód\. interno REP-1/);
         assert.match(html, /Importe<\/span><span class="to">Bs 50/);
+    });
+
+    await test('registro de producto: guarda costo total, descuento e importe (y aplica el descuento por defecto)', async () => {
+        const { t, document } = boot();
+        const campo = (id, v) => { document.getElementById(id).value = v; };
+        campo('nombreRepuesto', 'Bujía con descuento');
+        campo('codigoRepuesto', '7590000000017');
+        campo('cantidadActual', '4');
+        campo('unidadRepuesto', 'PZA');
+        campo('precioCompra', '10');
+        campo('precioVenta', '25');
+        campo('descuentoProducto', '5');
+        campo('ubicacionRepuesto', 'Caja');
+        await t.agregarRepuesto();
+
+        const p = t.inventario[0];
+        assert.equal(p.descuento, 5, 'descuento por defecto');
+        assert.equal(p.costoTotal, 40, 'costo total 4 × 10');
+        assert.equal(p.importe, 95, 'importe 4 × 25 − 5');
+
+        // El descuento por defecto se aplica al agregar el producto al carrito.
+        t.agregarProductoACarrito(p);
+        assert.equal(t.lineasVenta[0].descuentoMonto, 5);
+        assert.equal(t.totalesCarritoVenta().total, 20);
     });
 
     await test('panel: alertas de stock muestran anillo, aviso y botón Reponer', () => {

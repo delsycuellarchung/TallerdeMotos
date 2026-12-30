@@ -60,7 +60,7 @@ async function leerEstado() {
     const q = sql();
     const [cfg, productos, servicios, trabajadores, proformas, items, ventas, trabajos, gastos, historial, clientes] = await Promise.all([
         q`SELECT nombre, propietario, telefono, direccion, ci, nit, tamano_impresion, proforma_n, version, borrador_proforma FROM configuracion_taller WHERE id = 1`,
-        q`SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno FROM productos ORDER BY creado_en`,
+        q`SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno, descuento, costo_total, importe FROM productos ORDER BY creado_en`,
         q`SELECT id, nombre, precio FROM servicios ORDER BY creado_en`,
         q`SELECT id, nombre FROM trabajadores ORDER BY nombre`,
         q`SELECT id, numero, fecha, validez_dias, cliente, contacto, observaciones, subtotal, desc_lineas, descuento_pct, monto_desc, descuento_total, total, convertida, convertida_en, anulada, anuladas, venta_ids,
@@ -119,6 +119,9 @@ async function leerEstado() {
             codigo: p.codigo,
             marca: p.marca || '',
             codigoInterno: p.codigo_interno || '',
+            descuento: num(p.descuento),
+            costoTotal: num(p.costo_total),
+            importe: num(p.importe),
             foto: p.foto || ''
         })),
         servicios: servicios.map(s => ({ id: s.id, nombre: s.nombre, precio: num(s.precio) })),
@@ -260,6 +263,9 @@ function preparar(datos) {
             codigo: candidato,
             marca: texto(p.marca),
             codigo_interno: texto(p.codigoInterno || p.codigo_interno),
+            descuento: Math.max(0, num(p.descuento)),
+            costo_total: Math.max(0, num(p.costoTotal)),
+            importe: Math.max(0, num(p.importe)),
             foto: texto(p.foto)
         };
     });
@@ -461,10 +467,11 @@ async function guardarEstado(datos) {
         tx`DELETE FROM gastos`,
         tx`DELETE FROM historial`,
 
-        tx`INSERT INTO productos (id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno)
-           SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno
+        tx`INSERT INTO productos (id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno, descuento, costo_total, importe)
+           SELECT id, nombre, cantidad_actual, unidad, precio_compra, precio_venta, categoria, ubicacion, codigo, foto, marca, codigo_interno, descuento, costo_total, importe
            FROM jsonb_to_recordset(${J(d.productos)}::jsonb) AS x(id text, nombre text, cantidad_actual numeric, unidad text,
-             precio_compra numeric, precio_venta numeric, categoria text, ubicacion text, codigo text, foto text, marca text, codigo_interno text)`,
+             precio_compra numeric, precio_venta numeric, categoria text, ubicacion text, codigo text, foto text, marca text, codigo_interno text,
+             descuento numeric, costo_total numeric, importe numeric)`,
 
         tx`INSERT INTO clientes (id, nombre, direccion, ciudad, telefono, atn, nit, zona, email)
            SELECT id, nombre, direccion, ciudad, telefono, atn, nit, zona, email

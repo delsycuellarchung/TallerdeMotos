@@ -47,7 +47,7 @@ function crearHarness() {
     await sleep(400);
     await ev('(() => { document.getElementById("nombreRepuesto").value = "Bujía de prueba"; document.getElementById("cantidadActual").value = "4"; document.getElementById("precioCompra").value = "10"; document.getElementById("precioVenta").value = "25"; document.getElementById("marcaRepuesto").value = "NGK"; document.getElementById("codigoInternoRepuesto").value = "REP-1"; document.getElementById("ubicacionRepuesto").value = "Estante A"; calcMargenForm(); return 1; })()');
     await sleep(300);
-    const info = await ev('(()=>({ margen: document.getElementById("margenForm").textContent, costo: document.getElementById("importeCosto").value, importe: document.getElementById("importeVenta").value, ganancia: document.getElementById("gananciaTotal").value }))()');
+    const info = await ev('(()=>({ margen: document.getElementById("margenForm").textContent, costo: document.getElementById("importeCosto").value, descuento: document.getElementById("descuentoProducto").value, importe: document.getElementById("importeVenta").value }))()');
     console.log('formulario producto:', JSON.stringify(info));
     await send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
     const r = await send('Page.captureScreenshot', { format: 'png' });

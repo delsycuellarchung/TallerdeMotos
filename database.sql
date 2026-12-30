@@ -45,6 +45,12 @@ CREATE TABLE productos (
     ubicacion        TEXT NOT NULL DEFAULT 'Sin asignar',
     codigo           TEXT NOT NULL UNIQUE,
     foto             TEXT NOT NULL DEFAULT '',
+    marca            TEXT NOT NULL DEFAULT '',
+    codigo_interno   TEXT NOT NULL DEFAULT '',
+    -- Descuento por defecto del producto (Bs), costo total e importe de venta.
+    descuento        NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    costo_total      NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    importe          NUMERIC(14, 2) NOT NULL DEFAULT 0,
     creado_en        TIMESTAMPTZ NOT NULL DEFAULT now(),
     actualizado_en   TIMESTAMPTZ NOT NULL DEFAULT now()
 );

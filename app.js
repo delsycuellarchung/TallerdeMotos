@@ -83,6 +83,9 @@ function normalizarInventario(lista) {
         ...p,
         precioCompra: p.precioCompra ?? p.precio ?? 0,
         precioVenta: p.precioVenta ?? p.precio ?? 0,
+        descuento: Math.max(0, Number(p.descuento) || 0),
+        costoTotal: Math.max(0, Number(p.costoTotal) || 0),
+        importe: Math.max(0, Number(p.importe) || 0),
         codigo: p.codigo || '',
         // La foto puede venir como data URL local o como URL pública de Object Storage.
         foto: (typeof p.foto === 'string' && (/^data:image\//i.test(p.foto) || /^https?:\/\//i.test(p.foto))) ? p.foto : '',
@@ -853,25 +856,25 @@ function cambiarTab(tab) {
 function calcMargenForm() {
     const c = num($('precioCompra').value), v = num($('precioVenta').value);
     const cant = num($('cantidadActual')?.value);
-    // Costo total / Importe de venta / Ganancia: los mismos valores que se usan
-    // en la proforma y en el Excel, para la cantidad cargada.
-    const costoTotal = cant * c, ventaTotal = cant * v, gananciaTotal = ventaTotal - costoTotal;
+    // Costo total e Importe: los mismos valores que se usan en la proforma.
+    const costoTotal = cant * c, ventaTotal = cant * v;
+    const descuento = Math.min(ventaTotal, Math.max(0, num($('descuentoProducto')?.value)));
+    const importe = ventaTotal - descuento;
     const poner = (id, valor) => {
         const el = $(id);
         if (!el) return;
         el.value = (cant > 0 && (c || v)) ? dosDec(valor) : '';
-        if (el.classList && id === 'gananciaTotal') el.classList.toggle('neg', cant > 0 && gananciaTotal < 0);
     };
     poner('importeCosto', costoTotal);
-    poner('importeVenta', ventaTotal);
-    poner('gananciaTotal', gananciaTotal);
+    poner('importeVenta', importe);
+    const gananciaTotal = importe - costoTotal;
     const elImp = $('importeForm');
     if (elImp) {
         if (!(cant > 0) || (!c && !v)) {
-            elImp.textContent = 'Costo total: — · Importe de venta: — · Ganancia total: —';
+            elImp.textContent = 'Costo total: — · Importe: —';
             elImp.classList.remove('neg');
         } else {
-            elImp.textContent = `Costo total: ${bs(costoTotal)} · Importe de venta: ${bs(ventaTotal)} · Ganancia total: ${bs(gananciaTotal)}`;
+            elImp.textContent = `Costo total: ${bs(costoTotal)} · Importe: ${bs(importe)}`;
             elImp.classList.toggle('neg', gananciaTotal < 0);
         }
     }
@@ -1164,6 +1167,7 @@ function pintarFotoForm() {
 
 function limpiarFormProducto() {
     ['nombreRepuesto', 'codigoRepuesto', 'cantidadActual', 'precioCompra', 'precioVenta', 'ubicacionRepuesto', 'marcaRepuesto', 'codigoInternoRepuesto'].forEach(i => { if ($(i)) $(i).value = ''; });
+    if ($('descuentoProducto')) $('descuentoProducto').value = 0;
     fotoTemp = ''; editandoId = null; codigoEscaneadoValor = ''; terminarPistola();
     pintarFotoForm(); calcMargenForm();
     $('tituloFormProducto').textContent = 'Nuevo producto';
@@ -1183,6 +1187,9 @@ async function agregarRepuesto() {
     const ubicacion = $('ubicacionRepuesto').value.trim() || 'Sin asignar';
     const marca = ($('marcaRepuesto')?.value || '').trim();
     const codigoInterno = ($('codigoInternoRepuesto')?.value || '').trim();
+    const descuento = Math.max(0, num($('descuentoProducto')?.value));
+    const costoTotal = Math.round(cantidad * precioCompra * 100) / 100;
+    const importe = Math.max(0, Math.round((cantidad * precioVenta - descuento) * 100) / 100);
     // Si el código vino escaneado del envase se guarda tal cual (es el de fábrica).
     const codigoEscrito = $('codigoRepuesto').value.trim();
     const codigo = codigoEscrito && codigoEscrito === codigoEscaneadoValor ? codigoEscrito : normalizarCodigoEscrito(codigoEscrito);
@@ -1206,7 +1213,7 @@ async function agregarRepuesto() {
 
     if (editandoId) {
         const p = inventario.find(x => x.id === editandoId);
-        Object.assign(p, { nombre, cantidadActual: cantidad, unidad, categoria, precioCompra, precioVenta, ubicacion, codigo, marca, codigoInterno, foto: fotoFinal });
+        Object.assign(p, { nombre, cantidadActual: cantidad, unidad, categoria, precioCompra, precioVenta, ubicacion, codigo, marca, codigoInterno, descuento, costoTotal, importe, foto: fotoFinal });
         mov('stock', `Edición de producto "${nombre}" (stock: ${cantidad} ${unidad})`);
         toast('success', 'Producto actualizado');
     } else {
@@ -1221,10 +1228,13 @@ async function agregarRepuesto() {
             if (marca) existente.marca = marca;
             if (codigoInterno) existente.codigoInterno = codigoInterno;
             if (fotoFinal) existente.foto = fotoFinal;
+            existente.descuento = descuento;
+            existente.costoTotal = Math.round(existente.cantidadActual * existente.precioCompra * 100) / 100;
+            existente.importe = Math.max(0, Math.round((existente.cantidadActual * existente.precioVenta - descuento) * 100) / 100);
             mov('stock', `Abastecimiento: +${cantidad} ${unidad} a "${existente.nombre}"`, cantidad * existente.precioCompra);
             toast('success', `${existente.nombre}: ${existente.cantidadActual} ${unidad}`);
         } else {
-            const nuevo = { id: uid('PROD'), nombre, cantidadActual: cantidad, unidad, precioCompra, precioVenta, categoria, ubicacion, codigo: codigo || generarCodigo(), marca, codigoInterno, foto: fotoFinal };
+            const nuevo = { id: uid('PROD'), nombre, cantidadActual: cantidad, unidad, precioCompra, precioVenta, categoria, ubicacion, codigo: codigo || generarCodigo(), marca, codigoInterno, descuento, costoTotal, importe, foto: fotoFinal };
             inventario.push(nuevo);
             mov('stock', `Nuevo producto "${nombre}" · ${cantidad} ${unidad} · ${categoria}`, cantidad * precioCompra);
             toast('success', 'Producto registrado exitosamente', 5000);
@@ -1241,6 +1251,7 @@ function editarProducto(id) {
     if ($('codigoInternoRepuesto')) $('codigoInternoRepuesto').value = p.codigoInterno || '';
     $('cantidadActual').value = p.cantidadActual; $('unidadRepuesto').value = p.unidad;
     $('precioCompra').value = p.precioCompra; $('precioVenta').value = p.precioVenta;
+    if ($('descuentoProducto')) $('descuentoProducto').value = Number(p.descuento) || 0;
     $('categoriaRepuesto').value = p.categoria; $('ubicacionRepuesto').value = p.ubicacion === 'Sin asignar' ? '' : p.ubicacion;
     pintarFotoForm(); calcMargenForm();
     actualizarVistaCodigo();
@@ -1412,7 +1423,7 @@ function renderInventario() {
                     </div>
                     <div class="item-prices">
                         <span class="price-flow"><span class="from">${bs(p.precioCompra)}</span><span class="arrow">${ic('arrow')}</span><span class="lbl">Venta</span><span class="to">${bs(p.precioVenta)}</span></span>
-                        <span class="price-flow"><span class="lbl">Importe</span><span class="to">${bs((Number(p.cantidadActual) || 0) * (Number(p.precioVenta) || 0))}</span></span>
+                        <span class="price-flow"><span class="lbl">Importe</span><span class="to">${bs(Math.max(0, (Number(p.cantidadActual) || 0) * (Number(p.precioVenta) || 0) - (Number(p.descuento) || 0)))}</span></span>
                     </div>
                 </div>
                 <div class="item-side">
@@ -2078,7 +2089,7 @@ function agregarProductoACarrito(it, cantidad = 1, precioManual = null) {
     } else {
         lineasVenta.push({
             itemId: it.id, nombre: it.nombre, unidad: it.unidad || '', cantidad: cant,
-            precio, descuentoMonto: 0, esServicio,
+            precio, descuentoMonto: Math.min(cant * precio, Math.max(0, num(it.descuento))), esServicio,
             codigo: it.codigo || '', marca: it.marca || '',
             costoUnit: esServicio ? 0 : (Number(it.precioCompra) || 0)
         });
@@ -2247,13 +2258,15 @@ function agregarProductoAProforma(prod, cantidad = 1) {
     const cant = Number(cantidad) > 0 ? Number(cantidad) : 1;
     const esServicio = String(prod.id).startsWith('SERV-');
     const precio = precioDeItem(prod);
-    const existente = lineasProforma.find(l => l.itemId === prod.id && Number(l.precio) === Number(precio) && !num(l.descuentoMonto));
+    // Descuento por defecto del producto (si se cargó en su registro).
+    const descuento = Math.min(cant * precio, Math.max(0, num(prod.descuento)));
+    const existente = lineasProforma.find(l => l.itemId === prod.id && Number(l.precio) === Number(precio) && num(l.descuentoMonto) === descuento);
     if (existente) {
         existente.cantidad = Math.round((existente.cantidad + cant) * 1000) / 1000;
     } else {
         lineasProforma.push({
             itemId: prod.id, nombre: prod.nombre, unidad: prod.unidad || '', cantidad: cant,
-            precio, descuentoMonto: 0,
+            precio, descuentoMonto: descuento,
             codigo: prod.codigo || '', marca: prod.marca || '',
             costoUnit: esServicio ? 0 : (Number(prod.precioCompra) || 0), esServicio
         });
