@@ -809,7 +809,7 @@ function leerZip(buf) {
 
     await test('proformas: lista de productos de a 5 con paginador y toque para agregar', () => {
         const { t, elements, document } = boot();
-        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 5, precioCompra: 3, precioVenta: 10, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, marca: 'Yamaha', foto: '' });
+        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 5, precioCompra: 3, precioVenta: 10, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, marca: 'Yamaha', descuento: n === 2 ? 3 : 0, foto: '' });
         for (let i = 1; i <= 8; i++) t.inventario.push(mk(i));
 
         t.renderProductosProforma();
@@ -819,8 +819,11 @@ function leerZip(buf) {
         assert.match(lista.innerHTML, /picker-codigo">C1<\/td>/);
         assert.match(lista.innerHTML, /<td>Yamaha<\/td>/);
         assert.match(lista.innerHTML, /<td>u\.<\/td>/);
-        assert.match(lista.innerHTML, /class="num">5<\/td>/);
-        assert.match(lista.innerHTML, /Bs 10,00<\/td>/);
+        // Encabezados del picker: todas las columnas de la imagen de referencia.
+        assert.match(lista.innerHTML, /<th class="num">Nº<\/th><th>Código<\/th><th>Producto<\/th><th>U\.M\.<\/th><th>Marca<\/th><th class="num">Cant\.<\/th><th class="num">Precio<\/th><th class="num">Total<\/th><th class="num">Dscto\.<\/th><th class="num">Importe<\/th>/);
+        // Cant. × Precio = Total; Dscto. es el monto fijo guardado; Importe = Total − Dscto.
+        assert.match(lista.innerHTML, /class="num">5<\/td><td class="num picker-precio">Bs 10,00<\/td><td class="num">Bs 50,00<\/td><td class="num">Bs 0,00<\/td><td class="num picker-importe">Bs 50,00<\/td>/);
+        assert.match(lista.innerHTML, /class="num">5<\/td><td class="num picker-precio">Bs 10,00<\/td><td class="num">Bs 50,00<\/td><td class="num">Bs 3,00<\/td><td class="num picker-importe">Bs 47,00<\/td>/, 'el descuento guardado (Producto 2) se resta del total');
 
         t.cambiarPaginaProforma(2);
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 2 de 2/);
@@ -947,7 +950,7 @@ function leerZip(buf) {
 
     await test('ventas: lista de productos de a 5 con paginador y toque para agregar al carrito', () => {
         const { t, elements, document } = boot();
-        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 10, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, marca: 'NGK', foto: '' });
+        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 10, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, marca: 'NGK', descuento: n === 1 ? 5 : 0, foto: '' });
         for (let i = 1; i <= 12; i++) t.inventario.push(mk(i));
 
         t.renderProductosVenta();
@@ -957,12 +960,13 @@ function leerZip(buf) {
         assert.equal((lista.innerHTML.match(/class="picker-row( agotado)?"/g) || []).length, 5, 'muestra 5 productos');
         assert.match(lista.innerHTML, /Producto 1/);
         assert.doesNotMatch(lista.innerHTML, /Producto 6/);
-        // Cada fila muestra los datos de la proforma: código, marca, U.M. y stock.
+        // Cada fila muestra todos los campos: código, marca, U.M., Cant., Precio, Total, Dscto. e Importe.
         assert.match(lista.innerHTML, /picker-codigo">C1<\/td>/);
         assert.match(lista.innerHTML, /<td>NGK<\/td>/);
         assert.match(lista.innerHTML, /<td>u\.<\/td>/);
-        assert.match(lista.innerHTML, /class="num">10<\/td>/);
-        assert.match(lista.innerHTML, /Bs 8,00<\/td>/);
+        assert.match(lista.innerHTML, /<th class="num">Nº<\/th><th>Código<\/th><th>Producto<\/th><th>U\.M\.<\/th><th>Marca<\/th><th class="num">Cant\.<\/th><th class="num">Precio<\/th><th class="num">Total<\/th><th class="num">Dscto\.<\/th><th class="num">Importe<\/th>/);
+        // Producto 1: Cant. 10 × Precio Bs 8,00 = Bs 80,00; Dscto. guardado Bs 5,00; Importe Bs 75,00.
+        assert.match(lista.innerHTML, /class="num">10<\/td><td class="num picker-precio">Bs 8,00<\/td><td class="num">Bs 80,00<\/td><td class="num">Bs 5,00<\/td><td class="num picker-importe">Bs 75,00<\/td>/);
 
         // Página 2: los siguientes 5.
         t.cambiarPaginaVenta(2);

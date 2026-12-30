@@ -1303,16 +1303,20 @@ body {
     padding: 5px; font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--line);
 }
 .picker-table td { padding: 5px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; overflow-wrap: anywhere; }
-.picker-table th:nth-child(1) { width: 24px; }
-.picker-table th:nth-child(2) { width: 62px; }
-.picker-table th:nth-child(4) { width: 34px; }
-.picker-table th:nth-child(5) { width: 54px; }
-.picker-table th:nth-child(6) { width: 38px; }
-.picker-table th:nth-child(7) { width: 62px; }
-.picker-table th:nth-child(8) { width: 30px; }
+.picker-table th:nth-child(1) { width: 26px; }
+.picker-table th:nth-child(2) { width: 88px; }
+.picker-table th:nth-child(4) { width: 40px; }
+.picker-table th:nth-child(5) { width: 72px; }
+.picker-table th:nth-child(6) { width: 44px; }
+.picker-table th:nth-child(7) { width: 72px; }
+.picker-table th:nth-child(8) { width: 78px; }
+.picker-table th:nth-child(9) { width: 66px; }
+.picker-table th:nth-child(10) { width: 82px; }
+.picker-table th:nth-child(11) { width: 32px; }
 .picker-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .picker-table .picker-codigo { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
 .picker-table .picker-precio { font-weight: 700; }
+.picker-table .picker-importe { font-weight: 700; }
 .picker-row { cursor: pointer; }
 .picker-row:hover { background: #fafcff; }
 .picker-row.agotado { opacity: .62; }
@@ -1346,15 +1350,23 @@ body {
 
 
 
-/* ================= VENTAS: layout de escritorio ================= */
-/* Columna izquierda fija y derecha flexible sin desbordar; las tarjetas y las
-   tablas (carrito y ventas recientes) se compactan para entrar sin scroll. */
-#view-ventas .grid-split { grid-template-columns: 512px minmax(0, 1fr); gap: 20px; }
-#view-ventas .col, #view-ventas .card { min-width: 0; }
+/* ================= VENTAS/PROFORMAS: una sola columna a todo ancho ================= */
+/* Orden vertical: escáner (barra slim), productos, carrito/detalle y recientes.
+   Las tarjetas ocupan todo el ancho del contenedor (1600px). */
+.stack-layout { display: flex; flex-direction: column; }
+.stack-layout .card { min-width: 0; }
+
+/* Escáner slim: título y etiqueta a la izquierda, input + acción y el botón de
+   cámara en la misma fila cuando el ancho lo permite. */
+.scan-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.scan-bar .card-head { margin: 0; flex: none; }
+.scan-bar .lbl { margin: 0; flex: none; }
+.scan-inline { flex: 1 1 260px; min-width: 0; margin: 0; }
+.scan-camera-btn { flex: none; }
 
 /* Escáner: el input absorbe el espacio y el botón conserva su ancho natural. */
-#inputBarra { flex: 1 1 auto; min-width: 0; }
-#view-ventas .card-brass .inline .btn-fit { flex: none; }
+#inputBarra, #pfScan { flex: 1 1 auto; min-width: 0; }
+.scan-card .inline .btn-fit { flex: none; }
 
 /* Tablas compactas: código en monoespaciada con corte, producto con wrap. */
 #view-ventas .table-wrap { min-width: 0; }
@@ -1368,9 +1380,6 @@ body {
 #view-ventas .table td:nth-child(3) { overflow-wrap: anywhere; }
 @media (min-width: 1281px) {
     #view-ventas .table-wrap { overflow-x: hidden; }
-}
-@media (max-width: 1024px) {
-    #view-ventas .grid-split { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
     #view-ventas .table-wrap { overflow-x: auto; }

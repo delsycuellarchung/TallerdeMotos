@@ -1587,16 +1587,26 @@ function recalcularImporteProducto(p) {
 }
 
 // Lista de selección de productos (Ventas y Proformas): tabla simple y densa,
-// estilo factura. Solo datos del producto; el detalle completo está en Inventario.
+// estilo factura, con todos los campos que guarda el sistema para el producto:
+// Cant. = cantidadActual (stock), Precio = precioVenta (vía precioDeItem),
+// Total = Cant. × Precio, Dscto. = descuento (monto fijo en Bs, capado al total,
+// el mismo campo que usa la tarjeta del inventario) e Importe = Total − Dscto.
+// Los servicios solo guardan nombre y precio: sin código, U.M. ni stock (se
+// muestra «—») y, al agregarse con cantidad 1, Total e Importe igualan al precio
+// con Dscto. en Bs 0,00.
 function pickerTableHTML(filas) {
     return `<div class="table-wrap picker-wrap"><table class="picker-table">`
-        + `<thead><tr><th class="num">Nº</th><th>Código</th><th>Producto</th><th>U.M.</th><th>Marca</th><th class="num">Stock</th><th class="num">Precio</th><th></th></tr></thead>`
+        + `<thead><tr><th class="num">Nº</th><th>Código</th><th>Producto</th><th>U.M.</th><th>Marca</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Total</th><th class="num">Dscto.</th><th class="num">Importe</th><th></th></tr></thead>`
         + `<tbody>${filas}</tbody></table></div>`;
 }
 
 function filaPickerHTML(p, numero, handler, esServicio) {
     const sinStock = !esServicio && Number(p.cantidadActual) <= 0;
-    const stock = esServicio ? '—' : (Number(p.cantidadActual) || 0);
+    const precio = Number(precioDeItem(p)) || 0;
+    const cant = esServicio ? null : (Number(p.cantidadActual) || 0);
+    const total = esServicio ? precio : cant * precio;
+    const dscto = esServicio ? 0 : Math.min(total, Math.max(0, Number(p.descuento) || 0));
+    const importe = Math.max(0, total - dscto);
     const marca = esServicio ? 'Servicio' : (p.marca || '—');
     return `<tr class="picker-row${sinStock ? ' agotado' : ''}" onclick="${handler}('${p.id}')">`
         + `<td class="num">${numero}</td>`
@@ -1604,8 +1614,11 @@ function filaPickerHTML(p, numero, handler, esServicio) {
         + `<td class="picker-nombre">${esc(p.nombre)}</td>`
         + `<td>${esc(p.unidad || '—')}</td>`
         + `<td>${esc(marca)}</td>`
-        + `<td class="num">${stock}</td>`
-        + `<td class="num picker-precio">${bs(precioDeItem(p))}</td>`
+        + `<td class="num">${cant === null ? '—' : cant}</td>`
+        + `<td class="num picker-precio">${bs(precio)}</td>`
+        + `<td class="num">${bs(total)}</td>`
+        + `<td class="num">${bs(dscto)}</td>`
+        + `<td class="num picker-importe">${bs(importe)}</td>`
         + `<td class="picker-add-cell"><button type="button" class="picker-add" title="Agregar" aria-label="Agregar ${esc(p.nombre)}" onclick="event.stopPropagation();${handler}('${p.id}')">${ic('plus')}</button></td>`
         + `</tr>`;
 }

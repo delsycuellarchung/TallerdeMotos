@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css?v=13">
+    <link rel="stylesheet" href="style.css?v=14">
     <script src="vendor/html5-qrcode.min.js" type="text/javascript" onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode'"></script>
     <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'"></script>
     <script src="vendor/sweetalert2.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/sweetalert2@11'"></script>
@@ -414,21 +414,21 @@
 
         <!-- ============ VENTAS ============ -->
         <section class="view" id="view-ventas">
-            <div class="grid-split">
-                <div class="col">
-                    <div class="card card-brass">
-                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escáner de código de barras</h3></div>
-
-                        <label class="lbl" id="etiquetaModoLector">Lector USB o ingreso manual</label>
-                        <div class="inline">
-                            <input type="text" id="inputBarra" placeholder="Escanee el código y Enter" autocomplete="off">
-                            <button class="btn btn-primary btn-fit" onclick="enviarCodigoManual()">Buscar</button>
+            <!-- Una sola columna a todo ancho: escáner, productos, carrito y ventas recientes. -->
+            <div class="stack-layout">
+                    <div class="card card-brass scan-card">
+                        <div class="scan-bar">
+                            <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escáner de código de barras</h3></div>
+                            <label class="lbl" id="etiquetaModoLector">Lector USB o ingreso manual</label>
+                            <div class="inline scan-inline">
+                                <input type="text" id="inputBarra" placeholder="Escanee el código y Enter" autocomplete="off">
+                                <button class="btn btn-primary btn-fit" onclick="enviarCodigoManual()">Buscar</button>
+                            </div>
+                            <button class="btn btn-outline scan-camera-btn" onclick="abrirCamaraEscaneo('ventas')"><svg class="ic"><use href="#i-camera"/></svg>Escanear con cámara</button>
                         </div>
                         <div id="scanEstado" class="scan-estado" aria-live="polite" style="display:none"></div>
                         <div id="modoEscaneoVentas" class="scan-modo" aria-live="polite"></div>
-
                         <div id="reader"></div>
-                        <button class="btn btn-outline btn-block" style="margin-top:10px" onclick="abrirCamaraEscaneo('ventas')"><svg class="ic"><use href="#i-camera"/></svg>Escanear con cámara</button>
                     </div>
 
                     <div class="card">
@@ -443,9 +443,7 @@
                         <div id="listaProductosVenta" class="venta-lista"></div>
                         <div id="paginacionVenta" class="paginador" aria-live="polite"></div>
                     </div>
-                </div>
 
-                <div class="col">
                     <div class="card" id="cardCarritoVenta">
                         <div class="card-head">
                             <h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-cart"/></svg></span>Carrito de venta</h3>
@@ -492,7 +490,6 @@
                             </table>
                         </div>
                     </div>
-                </div>
             </div>
         </section>
 
@@ -623,18 +620,21 @@
 
         <!-- ============ PROFORMAS ============ -->
         <section class="view" id="view-proformas">
-            <div class="grid-split">
-                <div class="col">
-                    <div class="card card-brass">
-                        <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escanear producto</h3></div>
-                        <label class="lbl" id="etiquetaModoProforma">Lector USB o ingreso manual</label>
-                        <div class="inline">
-                            <input type="text" id="pfScan" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
-                            <button class="btn btn-primary btn-fit" onclick="escanearAProforma()">Añadir</button>
+            <!-- Una sola columna a todo ancho, igual que Ventas: escáner, productos,
+                 formulario de la proforma, detalle y proformas emitidas. -->
+            <div class="stack-layout">
+                    <div class="card card-brass scan-card">
+                        <div class="scan-bar">
+                            <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-barcode"/></svg></span>Escanear producto</h3></div>
+                            <label class="lbl" id="etiquetaModoProforma">Lector USB o ingreso manual</label>
+                            <div class="inline scan-inline">
+                                <input type="text" id="pfScan" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
+                                <button class="btn btn-primary btn-fit" onclick="escanearAProforma()">Añadir</button>
+                            </div>
+                            <button class="btn btn-outline scan-camera-btn" onclick="abrirCamaraEscaneo('proforma')"><svg class="ic"><use href="#i-camera"/></svg>Escanear con cámara</button>
                         </div>
                         <div id="pfScanEstado" class="scan-estado" aria-live="polite" style="display:none"></div>
                         <div id="modoEscaneoProforma" class="scan-modo" aria-live="polite"></div>
-                        <button class="btn btn-outline btn-block" style="margin-top:10px" onclick="abrirCamaraEscaneo('proforma')"><svg class="ic"><use href="#i-camera"/></svg>Escanear con cámara</button>
                     </div>
 
                     <div class="card">
@@ -711,9 +711,7 @@
                             <option value="carta">Hoja carta</option>
                         </select>
                     </div>
-                </div>
 
-                <div class="col">
                     <div class="card">
                         <div class="card-head"><h3 class="ct"><span class="ct-ic"><svg class="ic"><use href="#i-list"/></svg></span>Detalle de la proforma</h3></div>
                         <div class="table-wrap">
@@ -756,7 +754,6 @@
                             </table>
                         </div>
                     </div>
-                </div>
             </div>
         </section>
 
@@ -810,6 +807,6 @@
     </div>
 </div>
 
-<script src="app.js?v=34"></script>
+<script src="app.js?v=35"></script>
 </body>
 </html>
