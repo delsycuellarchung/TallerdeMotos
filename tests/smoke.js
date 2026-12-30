@@ -732,13 +732,14 @@ function leerZip(buf) {
 
     await test('proformas: lista de productos de a 5 con paginador y toque para agregar', () => {
         const { t, elements, document } = boot();
-        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 5, precioCompra: 3, precioVenta: 10, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, foto: '' });
+        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 5, precioCompra: 3, precioVenta: 10, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, marca: 'Yamaha', foto: '' });
         for (let i = 1; i <= 8; i++) t.inventario.push(mk(i));
 
         t.renderProductosProforma();
         const lista = document.getElementById('listaProductosProforma');
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 1 de 2/);
         assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 5, 'muestra 5 por página');
+        assert.match(lista.innerHTML, /Cód. C1 · Marca Yamaha · U.M. u. · Stock 5/);
 
         t.cambiarPaginaProforma(2);
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 2 de 2/);
@@ -859,7 +860,7 @@ function leerZip(buf) {
 
     await test('ventas: lista de productos de a 5 con paginador y toque para agregar al carrito', () => {
         const { t, elements, document } = boot();
-        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 10, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, foto: '' });
+        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 10, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, marca: 'NGK', foto: '' });
         for (let i = 1; i <= 12; i++) t.inventario.push(mk(i));
 
         t.renderProductosVenta();
@@ -869,6 +870,8 @@ function leerZip(buf) {
         assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 5, 'muestra 5 productos');
         assert.match(lista.innerHTML, /Producto 1/);
         assert.doesNotMatch(lista.innerHTML, /Producto 6/);
+        // Cada fila muestra los datos de la proforma: código, marca, U.M. y stock.
+        assert.match(lista.innerHTML, /Cód. C1 · Marca NGK · U.M. u. · Stock 10/);
 
         // Página 2: los siguientes 5.
         t.cambiarPaginaVenta(2);

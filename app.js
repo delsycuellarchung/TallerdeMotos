@@ -1500,6 +1500,12 @@ function obtenerItem(id) {
 }
 function precioDeItem(it) { return it ? (it.precioVenta ?? it.precio ?? 0) : 0; }
 
+// Datos que se muestran en cada fila de las listas de productos (Ventas y
+// Proformas): los mismos que salen en la proforma impresa.
+function detalleProductoLista(p) {
+    return `Cód. ${esc(p.codigo || '—')} · Marca ${esc(p.marca || '—')} · U.M. ${esc(p.unidad || '—')} · Stock ${p.cantidadActual}`;
+}
+
 // ---------- Lista de productos en Ventas ----------
 // Se muestran todos los productos del inventario, de a 5 por página, y con un
 // toque se suman al carrito de venta.
@@ -1560,7 +1566,7 @@ function renderProductosVenta() {
             ${miniaturaHTML(p)}
             <span class="venta-item-info">
                 <b>${esc(p.nombre)}</b>
-                <small>${esc(p.codigo || 'sin código')} · Stock ${p.cantidadActual} ${esc(p.unidad)}${enCarrito ? ` · En venta: ${enCarrito}` : ''}</small>
+                <small>${detalleProductoLista(p)}${enCarrito ? ` · En venta: ${enCarrito}` : ''}</small>
             </span>
             <span class="venta-item-precio">${bs(precioDeItem(p))}</span>
             <span class="venta-item-add">${ic('plus')}</span>
@@ -2709,9 +2715,7 @@ function renderProductosProforma() {
         const esServ = !!p.esServicio;
         const sinStock = !esServ && Number(p.cantidadActual) <= 0;
         const enProforma = sum(lineasProforma.filter(l => l.itemId === p.id), l => l.cantidad);
-        const detalle = esServ
-            ? 'Servicio / mano de obra'
-            : `${esc(p.codigo || 'sin código')} · Stock ${p.cantidadActual} ${esc(p.unidad)}`;
+        const detalle = esServ ? 'Servicio / mano de obra' : detalleProductoLista(p);
         const thumb = esServ
             ? `<div class="item-thumb" style="color:var(--steel);background:#e6eefb">${ic('wrench')}</div>`
             : miniaturaHTML(p);
