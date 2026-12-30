@@ -797,11 +797,11 @@ body {
 
 /* Lista tipo filas */
 #cardCatalogo .inventory-list { display: flex; flex-direction: column; }
-#cardCatalogo .item-card { display: grid; grid-template-columns: 84px 1fr auto; gap: 18px; align-items: center; padding: 18px 10px; margin: 0 -10px; border-bottom: 1px solid var(--line-soft); border-radius: 12px; transition: background .15s; }
+#cardCatalogo .item-card { display: grid; grid-template-columns: 108px minmax(0, 1fr) auto; gap: 20px; align-items: center; padding: 16px 12px; margin: 0 -12px; border-bottom: 1px solid var(--line-soft); border-radius: 14px; transition: background .15s; }
 #cardCatalogo .item-card:last-child { border-bottom: none; }
 #cardCatalogo .item-card:hover { background: #f8faf9; }
-#cardCatalogo .item-thumb { position: relative; width: 84px; height: 84px; border-radius: 14px; background: #f0f4f3 center/cover no-repeat; display: grid; place-items: center; color: #7a9199; border: 1px solid var(--line); }
-#cardCatalogo .item-thumb .ic { width: 30px; height: 30px; stroke-width: 1.4; }
+#cardCatalogo .item-thumb { position: relative; width: 108px; height: 108px; border-radius: 16px; background: #f0f4f3 center/cover no-repeat; display: grid; place-items: center; color: #7a9199; border: 1px solid var(--line); overflow: hidden; }
+#cardCatalogo .item-thumb .ic { width: 36px; height: 36px; stroke-width: 1.4; }
 #cardCatalogo .item-card.service .item-thumb { background: #e6eefb; color: var(--steel); }
 #cardCatalogo .item-body { min-width: 0; }
 #cardCatalogo .item-name { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -810,34 +810,42 @@ body {
 #cardCatalogo .item-meta span { display: inline-flex; align-items: center; gap: 5px; }
 #cardCatalogo .item-meta .ic { width: 14px; height: 14px; }
 
-/* Precio compra -> venta */
-#cardCatalogo .item-prices { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; font-variant-numeric: tabular-nums; }
-#cardCatalogo .price-flow { display: inline-flex; align-items: baseline; gap: 8px; }
-#cardCatalogo .price-flow .from { color: var(--muted); font-size: 13px; text-decoration: line-through; text-decoration-color: #c4cfd3; }
-#cardCatalogo .price-flow .arrow { color: #a5b3ba; display: inline-flex; }
-#cardCatalogo .price-flow .to { font-family: var(--font-display); font-size: 24px; font-weight: 700; color: var(--steel); letter-spacing: .2px; }
-#cardCatalogo .price-flow .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; margin-right: 2px; }
+/* Precios: el de venta manda (grande) y las cifras derivadas van en una fila
+   de estadísticas pequeñas, con etiqueta arriba y value debajo. */
+#cardCatalogo .item-prices { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 10px 20px; margin-top: 12px; font-variant-numeric: tabular-nums; }
+#cardCatalogo .price-main { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+#cardCatalogo .price-main .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 700; }
+#cardCatalogo .price-main .to { font-family: var(--font-display); font-size: 22px; font-weight: 700; color: var(--steel); letter-spacing: .2px; line-height: 1; }
+#cardCatalogo .price-main .from { font-size: 12px; color: var(--muted); }
+#cardCatalogo .price-stats { display: flex; flex-wrap: wrap; gap: 6px 20px; padding-left: 20px; border-left: 1px solid var(--line); }
+#cardCatalogo .price-stats .stat { display: flex; flex-direction: column; gap: 1px; }
+#cardCatalogo .price-stats .lbl { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 600; }
+#cardCatalogo .price-stats .val { font-size: 14px; font-weight: 600; color: var(--text); }
+#cardCatalogo .price-stats .stat.importe .val { color: var(--petrol); font-weight: 700; }
 
 /* Medidor circular de stock */
 #cardCatalogo .item-side { display: flex; align-items: center; gap: 18px; }
 #cardCatalogo .stock-wrap { text-align: center; }
-#cardCatalogo .ring { --p: 20; --c: var(--green); position: relative; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--p) * 1%), #e8eded 0); }
-#cardCatalogo .ring::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: #fff; }
-#cardCatalogo .ring > div { position: relative; text-align: center; line-height: 1; }
-#cardCatalogo .ring b { font-family: var(--font-display); font-size: 26px; font-weight: 700; color: var(--c); display: block; line-height: 1; }
-#cardCatalogo .ring small { font-size: 9.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+#cardCatalogo .ring { --p: 20; --c: var(--green); position: relative; width: 90px; height: 90px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--p) * 1%), #e8eded 0); }
+#cardCatalogo .ring::before { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: #fff; }
+#cardCatalogo .ring > div { position: relative; text-align: center; line-height: 1; padding: 0 4px; }
+#cardCatalogo .ring b { font-family: var(--font-display); font-size: 31px; font-weight: 700; color: var(--c); display: block; line-height: 1; }
+#cardCatalogo .ring small { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
 #cardCatalogo .stock-wrap.low .ring { --c: var(--red); }
 #cardCatalogo .stock-wrap.mid .ring { --c: var(--amber); }
 #cardCatalogo .stock-wrap.ok .ring { --c: var(--green); }
-#cardCatalogo .status { display: block; text-align: center; margin-top: 8px; font-size: 11px; font-weight: 700; }
+#cardCatalogo .status { display: block; text-align: center; margin-top: 9px; font-size: 11.5px; font-weight: 700; }
 #cardCatalogo .stock-wrap.low .status { color: var(--red); }
 #cardCatalogo .stock-wrap.mid .status { color: var(--amber); }
 #cardCatalogo .stock-wrap.ok .status { color: var(--green); }
 
-/* Acciones */
-#cardCatalogo .item-actions { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
-#cardCatalogo .item-actions .row { display: flex; justify-content: flex-end; }
-#cardCatalogo .item-actions .row .icon-btn { opacity: .55; }
+/* Acciones: botón Vender a lo ancho de su columna y los tres iconos debajo,
+   centrados, con área táctil cómoda. */
+#cardCatalogo .item-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; min-width: 132px; }
+#cardCatalogo .item-actions > .btn { height: 40px; justify-content: center; padding: 0 16px; font-weight: 600; }
+#cardCatalogo .item-actions .row { display: flex; justify-content: center; gap: 2px; }
+#cardCatalogo .item-actions .row .icon-btn { width: 38px; height: 34px; opacity: .6; }
+#cardCatalogo .item-actions .row .icon-btn:hover { opacity: 1; background: #eef2f6; }
 #cardCatalogo .item-card:hover .item-actions .row .icon-btn { opacity: 1; }
 
 /* Estado vacío */
@@ -845,10 +853,45 @@ body {
 #cardCatalogo .empty .ic { width: 40px; height: 40px; stroke-width: 1.3; color: #a9b8bd; display: block; margin: 0 auto 8px; }
 
 @media (max-width: 760px) {
-    #cardCatalogo { padding: 16px 16px 6px; }
-    #cardCatalogo .item-card { grid-template-columns: 64px 1fr; gap: 14px; }
-    #cardCatalogo .item-thumb { width: 64px; height: 64px; }
-    #cardCatalogo .item-side { grid-column: 1 / -1; justify-content: space-between; }
+    #cardCatalogo { padding: 16px 14px 8px; }
+    /* Tarjeta: foto + nombre/meta arriba, precios a todo ancho y al final el
+       stock con las acciones. */
+    #cardCatalogo .item-card {
+        grid-template-columns: 84px minmax(0, 1fr); gap: 12px 14px; align-items: start;
+        padding: 14px 12px; margin: 0 0 12px; border: 1px solid var(--line); border-radius: 14px;
+        background: #fff; box-shadow: 0 1px 2px rgba(16, 28, 38, .04);
+    }
+    #cardCatalogo .item-card:last-child { margin-bottom: 4px; }
+    #cardCatalogo .item-card:hover { background: #fff; }
+    #cardCatalogo .item-thumb { width: 84px; height: 84px; border-radius: 14px; }
+    #cardCatalogo .item-thumb .ic { width: 30px; height: 30px; }
+    #cardCatalogo .item-body { grid-column: 2; }
+    #cardCatalogo .item-name { font-size: 15px; }
+    #cardCatalogo .item-meta { font-size: 12px; gap: 3px 10px; margin-top: 4px; }
+    #cardCatalogo .item-prices { grid-column: 1 / -1; flex-direction: column; align-items: stretch; gap: 10px; margin-top: 2px; }
+    #cardCatalogo .price-main { justify-content: flex-start; gap: 8px 10px; }
+    #cardCatalogo .price-main .to { font-size: 21px; }
+    #cardCatalogo .price-stats {
+        display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 6px 10px;
+        padding-left: 0; padding-top: 9px; border-left: none; border-top: 1px dashed var(--line);
+    }
+    #cardCatalogo .price-stats .val { font-size: 14.5px; }
+    #cardCatalogo .item-side { grid-column: 1 / -1; justify-content: flex-start; gap: 14px; align-items: center; }
+    #cardCatalogo .ring { width: 76px; height: 76px; }
+    #cardCatalogo .ring b { font-size: 26px; }
+    #cardCatalogo .item-actions { flex: 1; min-width: 0; align-items: stretch; }
+    #cardCatalogo .item-actions > .btn { height: 44px; }
+    #cardCatalogo .item-actions .row { justify-content: flex-start; gap: 0; }
+    #cardCatalogo .item-card.service .item-actions .row { justify-content: center; }
+    #cardCatalogo .item-actions .row .icon-btn { width: 44px; height: 44px; }
+}
+
+/* Celulares angostos (≤420px): las cifras pasan a 2 columnas y el Importe
+   ocupa su propia fila, así ningún monto se parte en dos líneas. */
+@media (max-width: 420px) {
+    #cardCatalogo .price-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #cardCatalogo .price-stats .stat.importe { grid-column: 1 / -1; }
+    #cardCatalogo .price-stats .val { font-size: 14px; }
 }
 
 /* ================= FORMULARIO DE PRODUCTO (nuevo diseño) ================= */

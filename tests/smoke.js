@@ -317,9 +317,9 @@ function leerZip(buf) {
         const html = document.getElementById('listaInventario').innerHTML;
         assert.match(html, /Marca NGK/);
         assert.match(html, /Cód\. interno REP-1/);
-        assert.match(html, /Costo total<\/span><span class="to">Bs 20/);
-        assert.match(html, /Descuento<\/span><span class="to">Bs 5/);
-        assert.match(html, /Importe<\/span><span class="to">Bs 45/);
+        assert.match(html, /Costo total<\/span><span class="val">Bs 20/);
+        assert.match(html, /Descuento<\/span><span class="val">Bs 5/);
+        assert.match(html, /Importe<\/span><span class="val">Bs 45/);
     });
 
     await test('registro de producto: guarda costo total, descuento e importe (y aplica el descuento por defecto)', async () => {

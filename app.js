@@ -1451,10 +1451,16 @@ function renderInventario() {
                         <span>Mín. ${STOCK_BAJO} ${esc(p.unidad)}</span>
                     </div>
                     <div class="item-prices">
-                        <span class="price-flow"><span class="from">${bs(p.precioCompra)}</span><span class="arrow">${ic('arrow')}</span><span class="lbl">Venta</span><span class="to">${bs(p.precioVenta)}</span></span>
-                        <span class="price-flow"><span class="lbl">Costo total</span><span class="to">${bs((Number(p.cantidadActual) || 0) * (Number(p.precioCompra) || 0))}</span></span>
-                        <span class="price-flow"><span class="lbl">Descuento</span><span class="to">${bs(Math.max(0, Number(p.descuento) || 0))}</span></span>
-                        <span class="price-flow"><span class="lbl">Importe</span><span class="to">${bs(Math.max(0, (Number(p.cantidadActual) || 0) * (Number(p.precioVenta) || 0) - (Number(p.descuento) || 0)))}</span></span>
+                        <div class="price-main">
+                            <span class="lbl">Venta</span>
+                            <span class="to">${bs(p.precioVenta)}</span>
+                            <span class="from">Costo ${bs(p.precioCompra)}</span>
+                        </div>
+                        <div class="price-stats">
+                            <div class="stat"><span class="lbl">Costo total</span><span class="val">${bs((Number(p.cantidadActual) || 0) * (Number(p.precioCompra) || 0))}</span></div>
+                            <div class="stat"><span class="lbl">Descuento</span><span class="val">${bs(Math.max(0, Number(p.descuento) || 0))}</span></div>
+                            <div class="stat importe"><span class="lbl">Importe</span><span class="val">${bs(Math.max(0, (Number(p.cantidadActual) || 0) * (Number(p.precioVenta) || 0) - (Number(p.descuento) || 0)))}</span></div>
+                        </div>
                     </div>
                 </div>
                 <div class="item-side">
@@ -1482,7 +1488,7 @@ function renderInventario() {
                 <div class="item-body">
                     <div class="item-name">${esc(s.nombre)}<span class="tag-cat">Servicio</span></div>
                     <div class="item-meta"><span>${ic('wrench')}Servicio / mano de obra</span></div>
-                    <div class="item-prices"><span class="price-flow"><span class="lbl">Precio</span><span class="to">${bs(s.precio)}</span></span></div>
+                    <div class="item-prices"><div class="price-main"><span class="lbl">Precio</span><span class="to">${bs(s.precio)}</span></div></div>
                 </div>
                 <div class="item-side">
                     <div class="item-actions">
