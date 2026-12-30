@@ -815,13 +815,12 @@ function leerZip(buf) {
         t.renderProductosProforma();
         const lista = document.getElementById('listaProductosProforma');
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 1 de 2/);
-        assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 5, 'muestra 5 por página');
-        assert.match(lista.innerHTML, /Cód. C1/);
-        assert.match(lista.innerHTML, /Marca Yamaha/);
-        assert.match(lista.innerHTML, /U.M. u./);
-        assert.match(lista.innerHTML, /Stock <b>5<\/b>/);
-        assert.match(lista.innerHTML, /Costo total <b>Bs 15,00<\/b>/);
-        assert.match(lista.innerHTML, /Importe <b>Bs 50,00<\/b>/);
+        assert.equal((lista.innerHTML.match(/class="picker-row( agotado)?"/g) || []).length, 5, 'muestra 5 por página');
+        assert.match(lista.innerHTML, /picker-codigo">C1<\/td>/);
+        assert.match(lista.innerHTML, /<td>Yamaha<\/td>/);
+        assert.match(lista.innerHTML, /<td>u\.<\/td>/);
+        assert.match(lista.innerHTML, /class="num">5<\/td>/);
+        assert.match(lista.innerHTML, /Bs 10,00<\/td>/);
 
         t.cambiarPaginaProforma(2);
         assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 2 de 2/);
@@ -955,16 +954,15 @@ function leerZip(buf) {
         const lista = document.getElementById('listaProductosVenta');
         // 12 productos → 3 páginas de 5.
         assert.match(document.getElementById('paginacionVenta').innerHTML, /Página 1 de 3/);
-        assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 5, 'muestra 5 productos');
+        assert.equal((lista.innerHTML.match(/class="picker-row( agotado)?"/g) || []).length, 5, 'muestra 5 productos');
         assert.match(lista.innerHTML, /Producto 1/);
         assert.doesNotMatch(lista.innerHTML, /Producto 6/);
         // Cada fila muestra los datos de la proforma: código, marca, U.M. y stock.
-        assert.match(lista.innerHTML, /Cód. C1/);
-        assert.match(lista.innerHTML, /Marca NGK/);
-        assert.match(lista.innerHTML, /U.M. u./);
-        assert.match(lista.innerHTML, /Stock <b>10<\/b>/);
-        assert.match(lista.innerHTML, /Costo total <b>Bs 50,00<\/b>/);
-        assert.match(lista.innerHTML, /Importe <b>Bs 80,00<\/b>/);
+        assert.match(lista.innerHTML, /picker-codigo">C1<\/td>/);
+        assert.match(lista.innerHTML, /<td>NGK<\/td>/);
+        assert.match(lista.innerHTML, /<td>u\.<\/td>/);
+        assert.match(lista.innerHTML, /class="num">10<\/td>/);
+        assert.match(lista.innerHTML, /Bs 8,00<\/td>/);
 
         // Página 2: los siguientes 5.
         t.cambiarPaginaVenta(2);
@@ -975,7 +973,7 @@ function leerZip(buf) {
         // Última página: los 2 que quedan.
         t.cambiarPaginaVenta(3);
         assert.match(document.getElementById('paginacionVenta').innerHTML, /Página 3 de 3/);
-        assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 2);
+        assert.equal((lista.innerHTML.match(/class="picker-row( agotado)?"/g) || []).length, 2);
 
         // Tocar un producto lo suma al carrito.
         t.agregarProductoVenta('P1');

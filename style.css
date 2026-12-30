@@ -1294,29 +1294,36 @@ body {
     .nav-logout { width: 36px; height: 36px; }
 }
 
-/* ================= PRODUCTOS EN VENTAS (lista + paginador) ================= */
-.venta-lista { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
-.venta-item {
-    display: flex; align-items: center; gap: 10px; width: 100%;
-    padding: 8px 10px; border: 1px solid var(--line); background: #fff;
-    border-radius: 10px; text-align: left; cursor: pointer; font: inherit; color: inherit;
-    transition: border-color .15s, box-shadow .15s, transform .05s;
+/* ================= PRODUCTOS EN VENTAS/PROFORMAS (tabla simple + paginador) ================= */
+.venta-lista { margin-top: 12px; }
+.picker-wrap { overflow-x: auto; }
+.picker-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
+.picker-table th {
+    background: #f1f5fc; color: #50616b; text-align: left;
+    padding: 5px; font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--line);
 }
-.venta-item:hover { border-color: var(--brass); box-shadow: 0 4px 12px rgba(11, 43, 82, .08); }
-.venta-item:active { transform: scale(.995); }
-.venta-item .item-thumb { width: 38px; height: 38px; border-radius: 9px; flex: none; }
-.venta-item .item-thumb .ic { width: 20px; height: 20px; }
-.venta-item-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.venta-item-info b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.venta-item-info small { color: var(--muted); font-size: 11.5px; }
-.venta-item-precio { font-weight: 700; font-size: 13.5px; white-space: nowrap; }
-.venta-item-add {
+.picker-table td { padding: 5px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; overflow-wrap: anywhere; }
+.picker-table th:nth-child(1) { width: 24px; }
+.picker-table th:nth-child(2) { width: 62px; }
+.picker-table th:nth-child(4) { width: 34px; }
+.picker-table th:nth-child(5) { width: 54px; }
+.picker-table th:nth-child(6) { width: 38px; }
+.picker-table th:nth-child(7) { width: 62px; }
+.picker-table th:nth-child(8) { width: 30px; }
+.picker-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.picker-table .picker-codigo { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
+.picker-table .picker-precio { font-weight: 700; }
+.picker-row { cursor: pointer; }
+.picker-row:hover { background: #fafcff; }
+.picker-row.agotado { opacity: .62; }
+.picker-add-cell { text-align: center; }
+.picker-add {
     display: inline-flex; align-items: center; justify-content: center;
-    width: 26px; height: 26px; border-radius: 50%; flex: none;
-    background: var(--brass-soft); color: var(--brass);
+    width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line);
+    background: var(--brass-soft); color: var(--brass); cursor: pointer; padding: 0;
 }
-.venta-item-add .ic { width: 15px; height: 15px; }
-.venta-item.agotado { opacity: .62; }
+.picker-add:hover { border-color: var(--brass); }
+.picker-add .ic { width: 13px; height: 13px; }
 .paginador { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; }
 .pager-btn {
     display: inline-flex; align-items: center; justify-content: center;
@@ -1337,29 +1344,12 @@ body {
 .item-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .item-thumb.has-foto .thumb-ic { display: none; }
 
-/* Detalle del producto en las listas de Ventas y Proformas (fichas). */
-.venta-item-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.venta-item-top b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.venta-item-en {
-    font-size: 10.5px; font-weight: 600; color: var(--brass); background: var(--brass-soft);
-    border-radius: 999px; padding: 1px 8px; white-space: nowrap; flex: none;
-}
-.prod-fichas { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 5px; }
-.prod-ficha {
-    display: inline-flex; align-items: center; gap: 4px;
-    font-size: 11px; line-height: 1.3; color: var(--muted);
-    background: var(--line-soft); border-radius: 6px; padding: 2px 6px; white-space: nowrap;
-}
-.prod-ficha .ic { width: 12px; height: 12px; flex: none; }
-.prod-ficha b { color: var(--text); font-weight: 600; }
-.prod-numeros .prod-ficha { background: transparent; padding: 1px 0; }
-.prod-numeros .prod-importe { margin-left: auto; }
-.prod-numeros .prod-importe b { color: var(--petrol); font-weight: 700; }
+
 
 /* ================= VENTAS: layout de escritorio ================= */
 /* Columna izquierda fija y derecha flexible sin desbordar; las tarjetas y las
    tablas (carrito y ventas recientes) se compactan para entrar sin scroll. */
-#view-ventas .grid-split { grid-template-columns: 384px minmax(0, 1fr); gap: 20px; }
+#view-ventas .grid-split { grid-template-columns: 512px minmax(0, 1fr); gap: 20px; }
 #view-ventas .col, #view-ventas .card { min-width: 0; }
 
 /* Escáner: el input absorbe el espacio y el botón conserva su ancho natural. */
@@ -1387,22 +1377,3 @@ body {
     #view-ventas .table { min-width: 700px; }
 }
 
-/* Productos: icono y precio alineados arriba con el título; números en
-   filas alineadas (etiqueta a la izquierda, valor a la derecha), sin que
-   el Importe flote con margin-left:auto. */
-#view-ventas .venta-item { align-items: flex-start; }
-#view-ventas .venta-item .item-thumb { flex: none; margin-top: 1px; }
-#view-ventas .venta-item-top b {
-    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
-}
-#view-ventas .venta-item-precio { flex: none; padding-top: 2px; text-align: right; }
-#view-ventas .venta-item-add { flex: none; margin-top: 1px; }
-#view-ventas .prod-numeros {
-    display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px;
-    width: 100%; margin-top: 6px;
-}
-#view-ventas .prod-numeros .prod-ficha {
-    display: flex; flex-direction: column; align-items: flex-start; gap: 0;
-    padding: 3px 6px; background: #f7f9fc; border-radius: 6px; white-space: normal;
-}
-#view-ventas .prod-numeros .prod-importe { margin-left: 0; background: var(--brass-soft); }

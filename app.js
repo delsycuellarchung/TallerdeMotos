@@ -1586,24 +1586,28 @@ function recalcularImporteProducto(p) {
     return p;
 }
 
-// Datos que se muestran en cada fila de las listas de productos (Ventas y
-// Proformas): los mismos que salen en la proforma impresa.
-function detalleProductoLista(p) {
-    const cant = Number(p.cantidadActual) || 0;
-    const pc = Number(p.precioCompra) || 0;
-    const pv = Number(p.precioVenta) || 0;
-    const desc = Math.min(cant * pv, Math.max(0, Number(p.descuento) || 0));
-    return `<span class="prod-fichas">`
-        + `<span class="prod-ficha">${ic('barcode')}Cód. ${esc(p.codigo || '—')}</span>`
-        + `<span class="prod-ficha">${ic('tag')}Marca ${esc(p.marca || '—')}</span>`
-        + `<span class="prod-ficha">${ic('ruler')}U.M. ${esc(p.unidad || '—')}</span>`
-        + `</span>`
-        + `<span class="prod-fichas prod-numeros">`
-        + `<span class="prod-ficha">Stock <b>${cant}</b></span>`
-        + `<span class="prod-ficha">Costo total <b>${bs(cant * pc)}</b></span>`
-        + `<span class="prod-ficha">Descuento <b>${bs(desc)}</b></span>`
-        + `<span class="prod-ficha prod-importe">Importe <b>${bs(Math.max(0, cant * pv - desc))}</b></span>`
-        + `</span>`;
+// Lista de selección de productos (Ventas y Proformas): tabla simple y densa,
+// estilo factura. Solo datos del producto; el detalle completo está en Inventario.
+function pickerTableHTML(filas) {
+    return `<div class="table-wrap picker-wrap"><table class="picker-table">`
+        + `<thead><tr><th class="num">Nº</th><th>Código</th><th>Producto</th><th>U.M.</th><th>Marca</th><th class="num">Stock</th><th class="num">Precio</th><th></th></tr></thead>`
+        + `<tbody>${filas}</tbody></table></div>`;
+}
+
+function filaPickerHTML(p, numero, handler, esServicio) {
+    const sinStock = !esServicio && Number(p.cantidadActual) <= 0;
+    const stock = esServicio ? '—' : (Number(p.cantidadActual) || 0);
+    const marca = esServicio ? 'Servicio' : (p.marca || '—');
+    return `<tr class="picker-row${sinStock ? ' agotado' : ''}" onclick="${handler}('${p.id}')">`
+        + `<td class="num">${numero}</td>`
+        + `<td class="picker-codigo">${esc(p.codigo || '—')}</td>`
+        + `<td class="picker-nombre">${esc(p.nombre)}</td>`
+        + `<td>${esc(p.unidad || '—')}</td>`
+        + `<td>${esc(marca)}</td>`
+        + `<td class="num">${stock}</td>`
+        + `<td class="num picker-precio">${bs(precioDeItem(p))}</td>`
+        + `<td class="picker-add-cell"><button type="button" class="picker-add" title="Agregar" aria-label="Agregar ${esc(p.nombre)}" onclick="event.stopPropagation();${handler}('${p.id}')">${ic('plus')}</button></td>`
+        + `</tr>`;
 }
 
 // ---------- Lista de productos en Ventas ----------
@@ -1659,19 +1663,8 @@ function renderProductosVenta() {
     }
 
     const desde = (paginaVenta - 1) * POR_PAGINA_VENTA;
-    cont.innerHTML = lista.slice(desde, desde + POR_PAGINA_VENTA).map(p => {
-        const sinStock = Number(p.cantidadActual) <= 0;
-        const enCarrito = sum(lineasVenta.filter(l => l.itemId === p.id), l => l.cantidad);
-        return `<button type="button" class="venta-item${sinStock ? ' agotado' : ''}" onclick="agregarProductoVenta('${p.id}')">
-            ${miniaturaHTML(p)}
-            <span class="venta-item-info">
-                <span class="venta-item-top"><b>${esc(p.nombre)}</b>${enCarrito ? `<span class="venta-item-en">En venta: ${enCarrito}</span>` : ''}</span>
-                ${detalleProductoLista(p)}
-            </span>
-            <span class="venta-item-precio">${bs(precioDeItem(p))}</span>
-            <span class="venta-item-add">${ic('plus')}</span>
-        </button>`;
-    }).join('');
+    cont.innerHTML = pickerTableHTML(lista.slice(desde, desde + POR_PAGINA_VENTA)
+        .map((p, i) => filaPickerHTML(p, desde + i + 1, 'agregarProductoVenta', false)).join(''));
 
     if (paginador) {
         paginador.innerHTML = `
@@ -2833,26 +2826,8 @@ function renderProductosProforma() {
     }
 
     const desde = (paginaPf - 1) * POR_PAGINA_PF;
-    cont.innerHTML = lista.slice(desde, desde + POR_PAGINA_PF).map(p => {
-        const esServ = !!p.esServicio;
-        const sinStock = !esServ && Number(p.cantidadActual) <= 0;
-        const enProforma = sum(lineasProforma.filter(l => l.itemId === p.id), l => l.cantidad);
-        const detalle = esServ
-            ? `<span class="prod-fichas"><span class="prod-ficha">${ic('wrench')}Servicio / mano de obra</span></span>`
-            : detalleProductoLista(p);
-        const thumb = esServ
-            ? `<div class="item-thumb" style="color:var(--steel);background:#e6eefb">${ic('wrench')}</div>`
-            : miniaturaHTML(p);
-        return `<button type="button" class="venta-item${sinStock ? ' agotado' : ''}" onclick="agregarProductoProformaVenta('${p.id}')">
-            ${thumb}
-            <span class="venta-item-info">
-                <span class="venta-item-top"><b>${esc(p.nombre)}</b>${enProforma ? `<span class="venta-item-en">En proforma: ${enProforma}</span>` : ''}</span>
-                ${detalle}
-            </span>
-            <span class="venta-item-precio">${bs(precioDeItem(p))}</span>
-            <span class="venta-item-add">${ic('plus')}</span>
-        </button>`;
-    }).join('');
+    cont.innerHTML = pickerTableHTML(lista.slice(desde, desde + POR_PAGINA_PF)
+        .map((p, i) => filaPickerHTML(p, desde + i + 1, 'agregarProductoProformaVenta', !!p.esServicio)).join(''));
 
     if (paginador) {
         paginador.innerHTML = `
