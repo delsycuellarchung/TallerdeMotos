@@ -125,6 +125,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             renderInventario, renderTrabajadores, agregarTrabajador, cambiarFiltroTrabajador,
             renderTrabajos, cambiarEstadoTrabajo, registrarTrabajo,
             agregarProductoACarrito, registrarVentaCarrito, totalesCarritoVenta,
+            cambiarDescuentoLineaVenta, cambiarDescuentoLineaProforma, renderLineasVenta,
             irA, capturarEscaneoGlobal,
             agregarItemManualACarrito, procesarVentaManual, calcTotalVenta, alCambiarItemVenta,
             procesarCodigo, procesarCodigoProforma, escanearAProforma,
@@ -707,13 +708,40 @@ function leerZip(buf) {
         assert.equal(btn.getAttribute('aria-expanded'), 'false');
     });
 
-    await test('trabajos: la calculadora actualiza tienda y trabajador', () => {
+    await test('venta: descuento exacto con un producto y descuento total (%) con dos o más', () => {
+        const { t, document } = boot();
+        const a = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        const b = { id: 'PROD-B', nombre: 'Aceite', cantidadActual: 2, precioCompra: 10, precioVenta: 20, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '' };
+        t.inventario.push(a, b);
+
+        // Un solo producto: el descuento es el monto exacto de su fila.
+        t.agregarProductoACarrito(a);
+        assert.match(document.getElementById('tablaLineasVenta').innerHTML, /class="cart-desc"/, 'la fila permite descuento');
+        t.cambiarDescuentoLineaVenta(0, '1.5');
+        assert.equal(t.totalesCarritoVenta().total, 6.5);
+        assert.equal(document.getElementById('carritoDescWrap').style.display, 'none', 'el descuento total (%) no se muestra con un solo producto');
+
+        // Dos productos: el descuento de la fila no aplica y va el % del total.
+        t.agregarProductoACarrito(b);
+        document.getElementById('carritoDescuento').value = '10';
+        assert.equal(t.totalesCarritoVenta().total, 25.2, '28 menos 10%');
+        t.renderLineasVenta();
+        assert.equal(document.getElementById('carritoDescWrap').style.display, '', 'aparece el descuento total (%)');
+    });
+
+    await test('proforma: con un solo producto el descuento se carga en su fila', () => {
         const { t, elements } = boot();
-        elements.get('trabCosto').value = '100';
-        elements.get('trabPct').value = '30';
-        t.calcSplitTrabajo();
-        assert.match(elements.get('trabSplitTienda').textContent, /70/);
-        assert.match(elements.get('trabSplitTrabajador').textContent, /30/);
+        const p = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
+        t.inventario.push(p);
+        t.agregarProductoAProforma(p);
+        assert.match(elements.get('tablaLineasProforma').innerHTML, /class="pf-desc"/, 'la fila permite descuento');
+        t.cambiarDescuentoLineaProforma(0, '2');
+        assert.equal(t.totalesProforma().total, 6);
+        assert.equal(t.lineasProforma[0].descuentoMonto, 2);
+
+        // Con dos productos el descuento de la fila se muestra como texto, no como casilla.
+        t.agregarProductoAProforma(p);
+        assert.doesNotMatch(elements.get('tablaLineasProforma').innerHTML, /class="pf-desc"/);
     });
 
     await test('trabajos: la tarjeta de empleado usa el diseño nuevo y conserva acciones', () => {

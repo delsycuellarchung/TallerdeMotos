@@ -337,8 +337,8 @@ function cerrarMenu() {
 
 function irA(vista) {
     vistaActual = vista;
-    if (vista === 'ventas') { marcarEscaneo(esDispositivoMovil() ? 'Listo para escanear: apuntá la cámara al código.' : 'Listo para escanear: pasá el lector por la etiqueta.'); pintarModoEscaneo(); }
-    if (vista === 'proformas') { marcarEscaneoProforma(esDispositivoMovil() ? 'Listo para escanear: tocá "Escanear con cámara" o apuntá la cámara al código.' : 'Listo para escanear: pasá el lector por la etiqueta o escribí el código.'); pintarModoEscaneo(); }
+    if (vista === 'ventas') { marcarEscaneo(''); pintarModoEscaneo(); }
+    if (vista === 'proformas') { marcarEscaneoProforma(''); pintarModoEscaneo(); }
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + vista));
     document.querySelectorAll('.nav-btn').forEach(b => b.classList.toggle('active', b.dataset.view === vista));
     $('tituloVista').textContent = TITULOS[vista];
@@ -1827,6 +1827,8 @@ function marcarEscaneo(texto, tipo = '', id = 'scanEstado') {
     if (!el) return;
     el.textContent = texto;
     el.className = 'scan-estado' + (tipo ? ' ' + tipo : '');
+    // Sin mensaje no se muestra la caja vacía.
+    if (el.style) el.style.display = texto ? '' : 'none';
 }
 function marcarEscaneoProforma(texto, tipo = '') { marcarEscaneo(texto, tipo, 'pfScanEstado'); }
 
@@ -2085,16 +2087,26 @@ function cambiarPrecioCarrito(i, valor) {
     }
     renderLineasVenta();
 }
+// Descuento exacto (Bs) del producto cuando la venta tiene un solo ítem.
+function cambiarDescuentoLineaVenta(i, valor) {
+    const l = lineasVenta[i]; if (!l) return;
+    const bruto = l.cantidad * l.precio;
+    l.descuentoMonto = Math.min(bruto, Math.max(0, num(valor)));
+    renderLineasVenta();
+}
 function totalesCarritoVenta() {
     const subtotal = sum(lineasVenta, l => l.cantidad * l.precio);
-    // Con 2 o más productos el descuento total se ingresa en porcentaje sobre el
-    // subtotal; con un solo producto sigue siendo un monto fijo en Bs.
+    // Un solo producto: el descuento es un monto exacto en Bs, cargado en su fila.
+    // Dos o más productos: el descuento es un porcentaje sobre toda la venta.
+    const unaLinea = lineasVenta.length === 1;
+    const descLineas = unaLinea
+        ? Math.min(subtotal, Math.max(0, num(lineasVenta[0].descuentoMonto)))
+        : 0;
     const porPct = lineasVenta.length >= 2;
     const valor = Math.max(0, num($('carritoDescuento')?.value));
     const descuentoPct = porPct ? Math.min(100, valor) : 0;
-    const descuento = porPct
-        ? Math.min(subtotal, subtotal * descuentoPct / 100)
-        : Math.min(subtotal, valor);
+    const descuentoPctMonto = porPct ? Math.min(subtotal, subtotal * descuentoPct / 100) : 0;
+    const descuento = Math.min(subtotal, descLineas + descuentoPctMonto);
     return { subtotal, descuento, descuentoPct, descuentoTipo: porPct ? 'porcentaje' : 'monto', total: subtotal - descuento };
 }
 function renderLineasVenta() {
@@ -2104,31 +2116,36 @@ function renderLineasVenta() {
     const count = lineasVenta.length;
     const cnt = $('carritoCount');
     if (cnt) cnt.textContent = `${count} ítem${count === 1 ? '' : 's'}`;
+    const unaLinea = count === 1;
     tbody.innerHTML = count
         ? lineasVenta.map((l, i) => {
-            const importe = l.cantidad * l.precio;
+            const bruto = l.cantidad * l.precio;
+            const desc = unaLinea ? Math.min(bruto, Math.max(0, num(l.descuentoMonto))) : 0;
             return `<tr>
                 <td><b>${esc(l.nombre)}</b>${l.unidad ? `<br><small style="color:var(--muted)">${esc(l.unidad)}</small>` : ''}</td>
                 <td class="num"><input type="number" class="cart-qty" value="${l.cantidad}" min="0.01" step="any" onchange="cambiarCantidadCarrito(${i}, this.value)"></td>
                 <td class="num"><input type="number" class="cart-price" value="${l.precio}" min="0" step="any" onchange="cambiarPrecioCarrito(${i}, this.value)"></td>
-                <td class="num"><b>${bs(importe)}</b></td>
+                <td class="num">${unaLinea
+                    ? `<input type="number" class="cart-desc" value="${desc}" min="0" step="any" aria-label="Descuento (Bs)" onchange="cambiarDescuentoLineaVenta(${i}, this.value)">`
+                    : (desc > 0 ? bs(desc) : '—')}</td>
+                <td class="num"><b>${bs(bruto - desc)}</b></td>
                 <td><button class="icon-btn" title="Quitar" onclick="quitarLineaVenta(${i})">${ic('x')}</button></td>
             </tr>`;
         }).join('')
-        : '<tr><td colspan="5" class="empty">Escanee productos para agregarlos al carrito.</td></tr>';
-    // El descuento total cambia de monto (Bs) a porcentaje según la cantidad de ítems.
+        : '<tr><td colspan="6" class="empty">Escanee productos para agregarlos al carrito.</td></tr>';
+    // El descuento total (%) solo aplica con 2 o más productos.
     const etiqueta = $('carritoDescLabel');
-    if (etiqueta) etiqueta.textContent = t.descuentoTipo === 'porcentaje' ? 'Descuento total (%)' : 'Descuento total (Bs)';
+    if (etiqueta) etiqueta.textContent = 'Descuento total (%)';
+    const wrapDesc = $('carritoDescWrap');
+    if (wrapDesc) wrapDesc.style.display = t.descuentoTipo === 'porcentaje' ? '' : 'none';
     const inpDesc = $('carritoDescuento');
     if (inpDesc) {
-        const eraPct = inpDesc.dataset.modo === 'porcentaje';
-        if (eraPct !== (t.descuentoTipo === 'porcentaje')) {
-            // Al cambiar entre monto y porcentaje el valor viejo no aplica: vuelve a 0.
-            inpDesc.value = 0;
-            inpDesc.dataset.modo = t.descuentoTipo;
-            return renderLineasVenta();
+        if (t.descuentoTipo === 'porcentaje') {
+            inpDesc.max = 100;
+        } else {
+            inpDesc.max = '';
+            if (num(inpDesc.value) !== 0) inpDesc.value = 0;
         }
-        inpDesc.max = t.descuentoTipo === 'porcentaje' ? 100 : '';
     }
     const sub = $('carritoSubtotal'); if (sub) sub.textContent = count ? bs(t.subtotal) : '—';
     const desc = $('carritoDescMonto'); if (desc) desc.textContent = count ? `− ${bs(t.descuento)}` : '—';
@@ -2703,13 +2720,26 @@ function totalesProforma() {
     const descuentoTotal = descLineas + montoDesc;
     return { subtotal, descLineas, descuentoPct, montoDesc, descuentoTotal, total: subtotal - descuentoTotal, aplicaDescuentoTotal };
 }
+// Descuento exacto (Bs) del producto cuando la proforma tiene un solo ítem.
+function cambiarDescuentoLineaProforma(i, valor) {
+    const l = lineasProforma[i]; if (!l) return;
+    const bruto = l.cantidad * l.precio;
+    l.descuentoMonto = Math.min(bruto, Math.max(0, num(valor)));
+    renderLineasProforma();
+    programarGuardadoBorrador();
+}
+
 function renderLineasProforma() {
+    const unaLinea = lineasProforma.length === 1;
     $('tablaLineasProforma').innerHTML = lineasProforma.length
         ? lineasProforma.map((l, i) => {
             const bruto = l.cantidad * l.precio;
             const desc = Math.min(bruto, Math.max(0, num(l.descuentoMonto)));
             const importe = bruto - desc;
-            return `<tr><td>${esc(l.nombre)}</td><td class="num">${l.cantidad} ${esc(l.unidad)}</td><td class="num">${bs(l.precio)}</td><td class="num">${desc > 0 ? bs(desc) : '—'}</td><td class="num"><b>${bs(importe)}</b></td><td><button class="icon-btn" title="Quitar" onclick="quitarLineaProforma(${i})">${ic('x')}</button></td></tr>`;
+            const celdaDesc = unaLinea
+                ? `<input type="number" class="pf-desc" value="${desc}" min="0" step="any" aria-label="Descuento (Bs)" onchange="cambiarDescuentoLineaProforma(${i}, this.value)">`
+                : (desc > 0 ? bs(desc) : '—');
+            return `<tr><td>${esc(l.nombre)}</td><td class="num">${l.cantidad} ${esc(l.unidad)}</td><td class="num">${bs(l.precio)}</td><td class="num">${celdaDesc}</td><td class="num"><b>${bs(importe)}</b></td><td><button class="icon-btn" title="Quitar" onclick="quitarLineaProforma(${i})">${ic('x')}</button></td></tr>`;
         }).join('')
         : '<tr><td colspan="6" class="empty">Agregue productos o servicios a la proforma.</td></tr>';
     const t = totalesProforma();

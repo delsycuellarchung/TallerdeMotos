@@ -410,7 +410,7 @@
                             <input type="text" id="inputBarra" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
                             <button class="btn btn-primary btn-fit" onclick="enviarCodigoManual()">Buscar</button>
                         </div>
-                        <div id="scanEstado" class="scan-estado" aria-live="polite">Listo para escanear: pasá el lector por la etiqueta.</div>
+                        <div id="scanEstado" class="scan-estado" aria-live="polite" style="display:none"></div>
                         <div id="modoEscaneoVentas" class="scan-modo" aria-live="polite"></div>
 
                         <div id="reader"></div>
@@ -446,7 +446,7 @@
                         </div>
                         <div class="table-wrap">
                             <table class="table">
-                                <thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">P. unit.</th><th class="num">Subtotal</th><th></th></tr></thead>
+                                <thead><tr><th>Producto</th><th class="num">Cant.</th><th class="num">P. unit.</th><th class="num">Desc.</th><th class="num">Subtotal</th><th></th></tr></thead>
                                 <tbody id="tablaLineasVenta"></tbody>
                             </table>
                         </div>
@@ -455,9 +455,9 @@
                                 <label class="lbl">Cliente (opcional)</label>
                                 <input type="text" id="carritoCliente" placeholder="Nombre del cliente">
                             </div>
-                            <div class="grow">
-                                <label class="lbl" id="carritoDescLabel">Descuento total (Bs)</label>
-                                <input type="number" id="carritoDescuento" value="0" min="0" step="any" data-modo="monto" oninput="renderLineasVenta()">
+                            <div class="grow" id="carritoDescWrap">
+                                <label class="lbl" id="carritoDescLabel">Descuento total (%)</label>
+                                <input type="number" id="carritoDescuento" value="0" min="0" step="any" data-modo="porcentaje" oninput="renderLineasVenta()">
                             </div>
                         </div>
                         <div class="totals">
@@ -608,15 +608,6 @@
                             </label>
                         </div>
 
-                        <div class="reparto" aria-live="polite">
-                            <div><span>Tienda</span><b id="trabSplitTienda">—</b></div>
-                            <div><span>Trabajador</span><b id="trabSplitTrabajador">—</b></div>
-                        </div>
-
-                        <label class="campo">Venta de servicio ya registrada (opcional)
-                            <select id="trabVenta"></select>
-                        </label>
-
                         <button type="submit" class="btn btn-primary btn-block">Registrar trabajo</button>
                     </form>
                 </aside>
@@ -634,7 +625,7 @@
                             <input type="text" id="pfScan" placeholder="Escanee o escriba el código y presione Enter" autocomplete="off">
                             <button class="btn btn-primary btn-fit" onclick="escanearAProforma()">Añadir</button>
                         </div>
-                        <div id="pfScanEstado" class="scan-estado" aria-live="polite">Escanee con la pistola o escriba el código para añadirlo a la proforma.</div>
+                        <div id="pfScanEstado" class="scan-estado" aria-live="polite" style="display:none"></div>
                         <div id="modoEscaneoProforma" class="scan-modo" aria-live="polite"></div>
                         <button class="btn btn-outline btn-block" style="margin-top:10px" onclick="abrirCamaraEscaneo('proforma')"><svg class="ic"><use href="#i-camera"/></svg>Escanear con cámara</button>
                     </div>
