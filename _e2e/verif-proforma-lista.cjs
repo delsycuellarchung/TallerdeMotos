@@ -1,0 +1,82 @@
+'use strict';
+// Verifica en Chrome headless la lista de productos en Proformas (5 por página + paginador).
+const { spawn } = require('node:child_process');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const PORT = 3995;
+const DBG = 9496;
+const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const getJSON = url => new Promise((res, rej) => http.get(url, r => { let d = ''; r.on('data', c => d += c); r.on('end', () => { try { res(JSON.parse(d)); } catch (e) { rej(e); } }); }).on('error', rej));
+
+function crearHarness() {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8')
+        .replace(/<script src="vendor\/neon-auth\.bundle\.js"><\/script>\s*/i, '')
+        .replace(/<script src="login\/auth-config\.js"><\/script>\s*/i, '')
+        .replace(/(src|href)="(app\.js|style\.css|vendor\/|favicon)/g, '$1="../$2');
+    fs.writeFileSync(path.join(__dirname, 'proforma-lista-test.html'), src);
+}
+
+(async () => {
+    crearHarness();
+    const srv = spawn(process.execPath, [path.join(__dirname, 'srv.cjs')], { stdio: 'inherit', env: { ...process.env, PORT: String(PORT) } });
+    await sleep(1500);
+    const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${DBG}`, '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + process.env.TEMP + '/chrome-verif-pf-lista', 'about:blank'], { stdio: 'ignore' });
+    let wsUrl = null;
+    for (let i = 0; i < 40 && !wsUrl; i++) {
+        await sleep(500);
+        try { const l = await getJSON(`http://127.0.0.1:${DBG}/json/list`); const pg = l.find(x => x.type === 'page'); if (pg) wsUrl = pg.webSocketDebuggerUrl; } catch {}
+    }
+    const ws = new WebSocket(wsUrl);
+    let id = 0; const pend = new Map(); const consola = [];
+    ws.addEventListener('message', e => {
+        const m = JSON.parse(e.data);
+        if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
+        if (m.method === 'Runtime.exceptionThrown') consola.push('EXC: ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text));
+    });
+    await new Promise(r => ws.addEventListener('open', r));
+    const send = (method, params = {}) => new Promise(res => { const mid = ++id; pend.set(mid, m => res(m.result ?? m)); ws.send(JSON.stringify({ id: mid, method, params })); });
+    const ev = async expr => { const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) return { error: r.exceptionDetails.exception?.description }; return { value: r.result?.value }; };
+
+    await send('Runtime.enable'); await send('Page.enable');
+    await send('Page.navigate', { url: `http://localhost:${PORT}/_e2e/proforma-lista-test.html` });
+    await sleep(3000);
+    await ev(`(()=>{ document.querySelectorAll('.swal2-container').forEach(n=>n.remove()); return 1; })()`);
+    await ev(`(()=>{
+        inventario = Array.from({length:12}, (_,i)=>({
+          id:'P'+(i+1), nombre:'Producto '+(i+1), cantidadActual: 10 - i, unidad:'PZA',
+          precioCompra: 10, precioVenta: 20 + i, categoria:'Mecánica', ubicacion:'Estante '+(i+1),
+          codigo:'78000000000'+(10+i), marca:'Gen', foto:''
+        }));
+        render(); irA('proformas'); return 1; })()`);
+    await sleep(400);
+
+    const info = await ev(`(()=>({
+        items: document.querySelectorAll('#listaProductosProforma .venta-item').length,
+        pager: document.querySelector('#paginacionProforma .pager-count') ? document.querySelector('#paginacionProforma .pager-count').textContent : '',
+        haySelect: !!document.getElementById('pfItem'), hayScan: !!document.getElementById('pfScan')
+    }))()`);
+    console.log('proformas:', JSON.stringify(info));
+    await send('Emulation.setDeviceMetricsOverride', { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
+    let r = await send('Page.captureScreenshot', { format: 'png' });
+    fs.mkdirSync(path.join(__dirname, '../.freepi/screenshots'), { recursive: true });
+    fs.writeFileSync(path.join(__dirname, '../.freepi/screenshots/proforma-lista-1.png'), Buffer.from(r.data, 'base64'));
+
+    // Tocar el primer producto y pasar de página.
+    await ev(`(()=>{ document.querySelector('#listaProductosProforma .venta-item').click(); return 1; })()`);
+    await sleep(300);
+    await ev(`(()=>{ cambiarPaginaProforma(2); return 1; })()`);
+    await sleep(300);
+    const info2 = await ev(`(()=>({
+        carrito: [...document.querySelectorAll('#tablaLineasProforma tr')].map(tr=>tr.innerText.replace(/\\s+/g,' ').trim()),
+        pager: document.querySelector('#paginacionProforma .pager-count') ? document.querySelector('#paginacionProforma .pager-count').textContent : '',
+        primero: (document.querySelector('#listaProductosVenta .venta-item b')||{}).textContent,
+        total: document.getElementById('pfTotal').textContent
+    }))()`);
+    console.log('tras toque y página 2:', JSON.stringify(info2));
+
+    console.log('consola:', consola.length ? consola.join(' | ') : '(sin errores)');
+    ws.close(); chrome.kill(); srv.kill();
+})();

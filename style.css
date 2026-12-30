@@ -1324,3 +1324,4 @@ body {
 .pager-btn:first-child .ic { transform: rotate(180deg); }
 .pager-btn[disabled] { opacity: .38; cursor: default; }
 .pager-count { font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.pf-lista-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

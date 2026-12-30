@@ -701,9 +701,9 @@ function render() {
     renderPanel();
     renderGraficoSemana();
     renderInventario();
-    renderSelectores();
     renderLineasVenta();
     renderProductosVenta();
+    renderProductosProforma();
     renderVentas();
     renderGastos();
     renderTrabajos();
@@ -1495,19 +1495,6 @@ function verEtiqueta(id) {
 // =====================================================
 // VENTAS
 // =====================================================
-function renderSelectores() {
-    const selPf = $('pfItem');
-    const prevPf = selPf.value;
-    const hayItems = inventario.length + servicios.length > 0;
-    const opts = hayItems
-        ? '<option value="">— Seleccione un producto o servicio —</option>'
-            + inventario.map(p => `<option value="${p.id}">${esc(p.nombre)} — Stock: ${p.cantidadActual} ${esc(p.unidad)}</option>`).join('')
-            + servicios.map(s => `<option value="${s.id}">[Servicio] ${esc(s.nombre)}</option>`).join('')
-        : '<option value="">(Sin productos registrados)</option>';
-    selPf.innerHTML = opts;
-    if (prevPf && [...selPf.options].some(o => o.value === prevPf)) selPf.value = prevPf;
-    if (!$('pfPrecio').value) alCambiarItemProforma();
-}
 function obtenerItem(id) {
     return inventario.find(p => p.id === id) || servicios.find(s => s.id === id) || null;
 }
@@ -1862,10 +1849,10 @@ function campoDeVenta(el) {
     if (!el) return false;
     const id = String(el.id || '');
     if (id === 'inputBarra' || id === 'buscadorRepuestos' || id === 'codigoRepuesto' || id === 'pfScan') return false;
+    if (id === 'buscadorVenta' || id === 'buscadorProforma') return false;
     if (id === 'carritoCliente' || id === 'carritoDescuento') return true;
-    if (id === 'buscadorVenta') return false;
     // Campos numéricos de la proforma: si el lector escribe ahí, se recupera la lectura.
-    if (id === 'pfCantidad' || id === 'pfPrecio' || id === 'pfDescuentoLinea' || id === 'pfDescuento' || id === 'pfValidez') return true;
+    if (id === 'pfDescuento' || id === 'pfValidez') return true;
     const cls = String(el.className || '');
     return cls.includes('cart-qty') || cls.includes('cart-price') || cls.includes('cart-desc');
 }
@@ -2634,7 +2621,6 @@ function limpiarFormularioProforma() {
     lineasProforma = [];
     CAMPOS_TEXTO_PF.forEach(id => { const el = $(id); if (el) el.value = ''; });
     const desc = $('pfDescuento'); if (desc) desc.value = 0;
-    const dl = $('pfDescuentoLinea'); if (dl) dl.value = 0;
     const val = $('pfValidez'); if (val) val.value = 7;
     borradorProforma = {};
 }
@@ -2660,29 +2646,93 @@ async function descartarBorradorProforma() {
     toast('success', 'Proforma descartada');
 }
 
-function alCambiarItemProforma() {
-    const it = obtenerItem($('pfItem').value);
-    $('pfPrecio').value = it ? precioDeItem(it) : '';
-}
-function agregarLineaProforma() {
-    const it = obtenerItem($('pfItem').value);
-    const cant = num($('pfCantidad').value), precio = num($('pfPrecio').value);
-    if (!it || cant <= 0) { Swal.fire({ icon: 'warning', title: 'Seleccione un ítem y una cantidad válida' }); return; }
-    // El descuento de línea (por producto) es un monto fijo en Bs, no un porcentaje.
-    const bruto = cant * precio;
-    const descuentoMonto = Math.min(bruto, Math.max(0, Math.round(num($('pfDescuentoLinea').value))));
-    const esServicio = String(it.id).startsWith('SERV-');
-    lineasProforma.push({
-        itemId: it.id, nombre: it.nombre, unidad: it.unidad || '', cantidad: cant, precio, descuentoMonto,
-        codigo: it.codigo || '', marca: it.marca || '',
-        costoUnit: esServicio ? 0 : (Number(it.precioCompra) || 0), esServicio
-    });
-    $('pfCantidad').value = 1;
-    $('pfDescuentoLinea').value = 0;
-    renderLineasProforma();
-    programarGuardadoBorrador();
-}
 function quitarLineaProforma(i) { lineasProforma.splice(i, 1); renderLineasProforma(); programarGuardadoBorrador(); }
+
+// ---------- Lista de productos en Proformas ----------
+// Igual que en Ventas: todos los productos (y servicios) de a 5 por página y
+// con un toque se suman a la proforma.
+let paginaPf = 1;
+const POR_PAGINA_PF = 5;
+
+function itemsProformaFiltrados() {
+    const q = norm($('buscadorProforma')?.value || '').trim();
+    const todos = inventario.map(p => ({ ...p, esServicio: false }))
+        .concat(servicios.map(s => ({ ...s, unidad: '', esServicio: true })));
+    if (!q) return todos;
+    return todos.filter(p => norm([p.nombre, p.codigo || '', p.categoria || '', p.ubicacion || ''].join(' ')).includes(q));
+}
+
+function buscarProformaPagina(pagina) {
+    paginaPf = Math.max(1, Number(pagina) || 1);
+    renderProductosProforma();
+}
+
+function cambiarPaginaProforma(pagina) {
+    paginaPf = Math.max(1, Number(pagina) || 1);
+    renderProductosProforma();
+    const lista = $('listaProductosProforma');
+    if (lista && typeof lista.scrollIntoView === 'function') lista.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+// Toque en un producto o servicio: se agrega a la proforma (cantidad 1).
+function agregarProductoProformaVenta(id) {
+    const it = obtenerItem(id);
+    if (!it) return;
+    agregarProductoAProforma(it);
+    const esServ = String(it.id).startsWith('SERV-');
+    if (esServ) toast('success', `En la proforma: ${it.nombre}`);
+    else if (Number(it.cantidadActual) <= 0) toast('warning', `En la proforma (sin stock): ${it.nombre}`);
+    else toast('success', `En la proforma: ${it.nombre} — ${bs(precioDeItem(it))}`);
+    renderProductosProforma();
+}
+
+function renderProductosProforma() {
+    const cont = $('listaProductosProforma');
+    if (!cont) return;
+    const lista = itemsProformaFiltrados();
+    const totalPag = Math.max(1, Math.ceil(lista.length / POR_PAGINA_PF));
+    if (paginaPf > totalPag) paginaPf = totalPag;
+    if (paginaPf < 1) paginaPf = 1;
+
+    const cnt = $('pfProdCount');
+    if (cnt) cnt.textContent = `${lista.length} ítem${lista.length === 1 ? '' : 's'}`;
+
+    const paginador = $('paginacionProforma');
+    if (!lista.length) {
+        cont.innerHTML = `<div class="empty">${ic('search')}<div>${inventario.length ? 'No se encontraron productos' : 'Todavía no hay productos registrados'}</div></div>`;
+        if (paginador) paginador.innerHTML = '';
+        return;
+    }
+
+    const desde = (paginaPf - 1) * POR_PAGINA_PF;
+    cont.innerHTML = lista.slice(desde, desde + POR_PAGINA_PF).map(p => {
+        const esServ = !!p.esServicio;
+        const sinStock = !esServ && Number(p.cantidadActual) <= 0;
+        const enProforma = sum(lineasProforma.filter(l => l.itemId === p.id), l => l.cantidad);
+        const detalle = esServ
+            ? 'Servicio / mano de obra'
+            : `${esc(p.codigo || 'sin código')} · Stock ${p.cantidadActual} ${esc(p.unidad)}`;
+        const thumb = esServ
+            ? `<div class="item-thumb" style="color:var(--steel);background:#e6eefb">${ic('wrench')}</div>`
+            : miniaturaHTML(p);
+        return `<button type="button" class="venta-item${sinStock ? ' agotado' : ''}" onclick="agregarProductoProformaVenta('${p.id}')">
+            ${thumb}
+            <span class="venta-item-info">
+                <b>${esc(p.nombre)}</b>
+                <small>${detalle}${enProforma ? ` · En proforma: ${enProforma}` : ''}</small>
+            </span>
+            <span class="venta-item-precio">${bs(precioDeItem(p))}</span>
+            <span class="venta-item-add">${ic('plus')}</span>
+        </button>`;
+    }).join('');
+
+    if (paginador) {
+        paginador.innerHTML = `
+            <button type="button" class="pager-btn" aria-label="Página anterior" ${paginaPf <= 1 ? 'disabled' : ''} onclick="cambiarPaginaProforma(${paginaPf - 1})">${ic('arrow')}</button>
+            <span class="pager-count">Página ${paginaPf} de ${totalPag}</span>
+            <button type="button" class="pager-btn" aria-label="Página siguiente" ${paginaPf >= totalPag ? 'disabled' : ''} onclick="cambiarPaginaProforma(${paginaPf + 1})">${ic('arrow')}</button>`;
+    }
+}
 
 function totalesProforma() {
     const subtotal = sum(lineasProforma, l => l.cantidad * l.precio);

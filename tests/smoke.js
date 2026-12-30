@@ -128,6 +128,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             cambiarDescuentoLineaVenta, cambiarDescuentoLineaProforma, renderLineasVenta,
             irA, capturarEscaneoGlobal,
             agregarProductoVenta, renderProductosVenta, cambiarPaginaVenta, buscarVentaPagina,
+            agregarProductoProformaVenta, renderProductosProforma, cambiarPaginaProforma, buscarProformaPagina,
             procesarCodigo, procesarCodigoProforma, escanearAProforma,
             guardarBorradorProforma, restaurarBorradorProforma, descartarBorradorProforma, limpiarFormularioProforma,
             agregarProductoAProforma, convertirProformaAVenta, anularVenta, anularProforma,
@@ -727,6 +728,35 @@ function leerZip(buf) {
         assert.equal(t.totalesCarritoVenta().total, 25.2, '28 menos 10%');
         t.renderLineasVenta();
         assert.equal(document.getElementById('carritoDescWrap').style.display, '', 'aparece el descuento total (%)');
+    });
+
+    await test('proformas: lista de productos de a 5 con paginador y toque para agregar', () => {
+        const { t, elements, document } = boot();
+        const mk = n => ({ id: 'P' + n, nombre: 'Producto ' + n, cantidadActual: 5, precioCompra: 3, precioVenta: 10, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C' + n, foto: '' });
+        for (let i = 1; i <= 8; i++) t.inventario.push(mk(i));
+
+        t.renderProductosProforma();
+        const lista = document.getElementById('listaProductosProforma');
+        assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 1 de 2/);
+        assert.equal((lista.innerHTML.match(/class="venta-item( agotado)?"/g) || []).length, 5, 'muestra 5 por página');
+
+        t.cambiarPaginaProforma(2);
+        assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 2 de 2/);
+        assert.match(elements.get('listaProductosProforma').innerHTML, /Producto 6/);
+
+        // Tocar un producto lo suma a la proforma; repetir acumula cantidad.
+        t.agregarProductoProformaVenta('P1');
+        assert.equal(t.lineasProforma.length, 1);
+        assert.equal(t.lineasProforma[0].itemId, 'P1');
+        t.agregarProductoProformaVenta('P1');
+        assert.equal(t.lineasProforma[0].cantidad, 2);
+        assert.equal(t.totalesProforma().total, 20);
+
+        // Buscador: filtra y vuelve a la página 1.
+        document.getElementById('buscadorProforma').value = 'Producto 8';
+        t.buscarProformaPagina(1);
+        assert.match(elements.get('listaProductosProforma').innerHTML, /Producto 8/);
+        assert.match(document.getElementById('paginacionProforma').innerHTML, /Página 1 de 1/);
     });
 
     await test('proforma: con un solo producto el descuento se carga en su fila', () => {
