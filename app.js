@@ -852,6 +852,20 @@ function cambiarTab(tab) {
 
 function calcMargenForm() {
     const c = num($('precioCompra').value), v = num($('precioVenta').value);
+    const cant = num($('cantidadActual')?.value);
+    // Importe: lo mismo que sale en la proforma y en el Excel (valor de compra,
+    // valor de venta y ganancia total de la cantidad cargada).
+    const elImp = $('importeForm');
+    if (elImp) {
+        if (!(cant > 0) || (!c && !v)) {
+            elImp.textContent = 'Costo total: — · Importe de venta: — · Ganancia total: —';
+            elImp.classList.remove('neg');
+        } else {
+            const costoTotal = cant * c, ventaTotal = cant * v, gananciaTotal = ventaTotal - costoTotal;
+            elImp.textContent = `Costo total: ${bs(costoTotal)} · Importe de venta: ${bs(ventaTotal)} · Ganancia total: ${bs(gananciaTotal)}`;
+            elImp.classList.toggle('neg', gananciaTotal < 0);
+        }
+    }
     const el = $('margenForm');
     if (!el) return;
     if (!v) { el.textContent = 'Margen de ganancia: —'; el.classList.remove('neg'); return; }
@@ -1382,11 +1396,14 @@ function renderInventario() {
                     <div class="item-name">${esc(p.nombre)}<span class="tag-cat">${esc(p.categoria)}</span></div>
                     <div class="item-meta">
                         <span>${ic('barcode')}${esc(p.codigo || 'sin código')}</span>
+                        ${p.marca ? `<span>${ic('tag')}Marca ${esc(p.marca)}</span>` : ''}
+                        ${p.codigoInterno ? `<span>${ic('list')}Cód. interno ${esc(p.codigoInterno)}</span>` : ''}
                         <span>${ic('pin')}Ubicación ${esc(p.ubicacion || '—')}</span>
                         <span>Mín. ${STOCK_BAJO} ${esc(p.unidad)}</span>
                     </div>
                     <div class="item-prices">
                         <span class="price-flow"><span class="from">${bs(p.precioCompra)}</span><span class="arrow">${ic('arrow')}</span><span class="lbl">Venta</span><span class="to">${bs(p.precioVenta)}</span></span>
+                        <span class="price-flow"><span class="lbl">Importe</span><span class="to">${bs((Number(p.cantidadActual) || 0) * (Number(p.precioVenta) || 0))}</span></span>
                     </div>
                 </div>
                 <div class="item-side">

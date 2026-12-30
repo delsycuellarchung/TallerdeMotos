@@ -120,7 +120,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             get lineasProforma() { return lineasProforma; },
             get borradorProforma() { return borradorProforma; },
             get lineasVenta() { return lineasVenta; },
-            persistir, cargarDatosTaller, calcSplitTrabajo, toggleMenu, cerrarMenu, render, mov,
+            persistir, cargarDatosTaller, calcSplitTrabajo, calcMargenForm, toggleMenu, cerrarMenu, render, mov,
             actualizarUsuarioEncabezado, leerUsuarioSesion, cerrarSesionApp,
             renderInventario, renderTrabajadores, agregarTrabajador, cambiarFiltroTrabajador,
             renderTrabajos, cambiarEstadoTrabajo, registrarTrabajo,
@@ -289,6 +289,27 @@ function leerZip(buf) {
         assert.equal(prod.cantidadActual, 5.5);
         assert.ok(t.historial.some(h => h.tipo === 'stock' && /Reposición/.test(h.detalle)));
         assert.equal(t.inventario[0].cantidadActual, 5.5);
+    });
+
+    await test('registro de producto: muestra importe (costo total, venta total y ganancia)', () => {
+        const { t, document } = boot();
+        document.getElementById('cantidadActual').value = '4';
+        document.getElementById('precioCompra').value = '10';
+        document.getElementById('precioVenta').value = '25';
+        t.calcMargenForm();
+        const importe = document.getElementById('importeForm').textContent;
+        assert.match(importe, /Costo total: Bs 40/);
+        assert.match(importe, /Importe de venta: Bs 100/);
+        assert.match(importe, /Ganancia total: Bs 60/);
+        assert.match(document.getElementById('margenForm').textContent, /Margen: 60\.0%/);
+
+        // La tarjeta del inventario muestra el importe y los datos del producto.
+        t.inventario.push({ id: 'P1', nombre: 'Filtro', cantidadActual: 2, precioCompra: 10, precioVenta: 25, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'C1', marca: 'NGK', codigoInterno: 'REP-1', foto: '' });
+        t.renderInventario();
+        const html = document.getElementById('listaInventario').innerHTML;
+        assert.match(html, /Marca NGK/);
+        assert.match(html, /Cód\. interno REP-1/);
+        assert.match(html, /Importe<\/span><span class="to">Bs 50/);
     });
 
     await test('panel: alertas de stock muestran anillo, aviso y botón Reponer', () => {

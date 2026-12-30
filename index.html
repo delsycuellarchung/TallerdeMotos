@@ -304,7 +304,7 @@
                                     <div class="frow four">
                                         <div class="field">
                                             <label class="lbl">Cantidad</label>
-                                            <input type="number" id="cantidadActual" placeholder="0" min="0" step="any">
+                                            <input type="number" id="cantidadActual" placeholder="0" min="0" step="any" oninput="calcMargenForm()">
                                         </div>
                                         <div class="field">
                                             <label class="lbl">Unidad</label>
@@ -330,6 +330,7 @@
                                         </div>
                                     </div>
                                     <div class="margen-hint" id="margenForm">Margen de ganancia: —</div>
+                                    <div class="margen-hint" id="importeForm">Costo total: — · Importe de venta: — · Ganancia total: —</div>
                                 </section>
 
                                 <section class="fsec">
