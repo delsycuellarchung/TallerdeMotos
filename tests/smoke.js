@@ -892,7 +892,12 @@ function leerZip(buf) {
 
         // Tocar un producto lo suma al carrito.
         t.agregarProductoVenta('P1');
-        assert.match(document.getElementById('tablaLineasVenta').innerHTML, /Cód. C1 · Marca NGK · U.M. u./, 'el carrito muestra código, marca y U.M.');
+        // La fila del carrito muestra las mismas columnas que el detalle de la proforma.
+        const filaCarrito = document.getElementById('tablaLineasVenta').innerHTML;
+        assert.match(filaCarrito, /<td>C1<\/td>/, 'código');
+        assert.match(filaCarrito, /<td>NGK<\/td>/, 'marca');
+        assert.match(filaCarrito, /<td>u\.<\/td>/, 'unidad de medida');
+        assert.match(filaCarrito, /class="num">1<\/td>/, 'número de línea');
         assert.equal(t.lineasVenta.length, 1);
         assert.equal(t.lineasVenta[0].itemId, 'P1');
         assert.equal(t.lineasVenta[0].cantidad, 1);

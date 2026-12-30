@@ -67,6 +67,8 @@ function crearHarness() {
     // Tocar el primer producto y pasar de página.
     await ev(`(()=>{ document.querySelector('#listaProductosVenta .venta-item').click(); return 1; })()`);
     await sleep(300);
+    let r2 = await send('Page.captureScreenshot', { format: 'png' });
+    fs.writeFileSync(path.join(__dirname, '../.freepi/screenshots/ventas-carrito.png'), Buffer.from(r2.data, 'base64'));
     await ev(`(()=>{ cambiarPaginaVenta(2); return 1; })()`);
     await sleep(300);
     const info2 = await ev(`(()=>({

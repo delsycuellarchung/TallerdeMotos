@@ -2103,9 +2103,14 @@ function renderLineasVenta() {
             const bruto = l.cantidad * l.precio;
             const desc = unaLinea ? Math.min(bruto, Math.max(0, num(l.descuentoMonto))) : 0;
             return `<tr>
-                <td><b>${esc(l.nombre)}</b><br><small class="cart-datos">${detalleLineaVenta(l)}</small></td>
+                <td class="num">${i + 1}</td>
+                <td>${esc(l.codigo || '—')}</td>
+                <td><b>${esc(l.nombre)}</b></td>
+                <td>${esc(l.unidad || '—')}</td>
+                <td>${esc(l.marca || (l.esServicio ? 'Servicio' : '—'))}</td>
                 <td class="num"><input type="number" class="cart-qty" value="${l.cantidad}" min="0.01" step="any" onchange="cambiarCantidadCarrito(${i}, this.value)"></td>
                 <td class="num"><input type="number" class="cart-price" value="${l.precio}" min="0" step="any" onchange="cambiarPrecioCarrito(${i}, this.value)"></td>
+                <td class="num">${bs(bruto)}</td>
                 <td class="num">${unaLinea
                     ? `<input type="number" class="cart-desc" value="${desc}" min="0" step="any" aria-label="Descuento (Bs)" onchange="cambiarDescuentoLineaVenta(${i}, this.value)">`
                     : (desc > 0 ? bs(desc) : '—')}</td>
@@ -2113,7 +2118,7 @@ function renderLineasVenta() {
                 <td><button class="icon-btn" title="Quitar" onclick="quitarLineaVenta(${i})">${ic('x')}</button></td>
             </tr>`;
         }).join('')
-        : '<tr><td colspan="6" class="empty">Escanee productos para agregarlos al carrito.</td></tr>';
+        : '<tr><td colspan="11" class="empty">Escanee o toque productos para agregarlos al carrito.</td></tr>';
     // El descuento total (%) solo aplica con 2 o más productos.
     const etiqueta = $('carritoDescLabel');
     if (etiqueta) etiqueta.textContent = 'Descuento total (%)';
