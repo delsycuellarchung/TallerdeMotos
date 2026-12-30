@@ -56,10 +56,10 @@ function crearHarness() {
         const inp = document.getElementById('fotoRepuesto');
         inp.files = dt.files;
         inp.dispatchEvent(new Event('change', { bubbles: true }));
-        await new Promise(res => setTimeout(res, 1200));
-        return { fotoTempLargo: fotoTemp ? fotoTemp.length : 0, preview: document.getElementById('fotoPreview').style.backgroundImage.slice(0, 40) };
+        await new Promise(res => setTimeout(res, 0));
+        return { fotoTempLargo: fotoTemp ? fotoTemp.length : 0, enCurso: !!fotoCargando };
     })()`);
-    console.log('tras elegir foto:', JSON.stringify(paso1));
+    console.log('tras elegir foto (sin esperar):', JSON.stringify(paso1));
 
     await ev(`(() => {
         document.getElementById('nombreRepuesto').value = 'Producto con foto';

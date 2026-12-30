@@ -406,18 +406,25 @@ async function resolverFoto(valor) {
     // servidor) se conserva la foto como data URL: nunca se pierde la imagen que
     // el usuario agregó. migrarFotosLocales() la reintenta subir después.
     if (typeof fetch !== 'function') return v;
-    try {
-        const r = await fetch('api/foto', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
-            body: JSON.stringify({ data: v })
-        });
-        if (!r.ok) return v;
-        const j = await r.json();
-        return j && j.url ? j.url : v;
-    } catch {
-        return v;
+    // Se intenta subir hasta 2 veces; si no se puede, la foto queda guardada
+    // como data URL dentro del producto (se ve igual en cualquier dispositivo).
+    for (let intento = 0; intento < 2; intento++) {
+        try {
+            const r = await fetch('api/foto', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
+                body: JSON.stringify({ data: v })
+            });
+            if (r.ok) {
+                const j = await r.json().catch(() => ({}));
+                if (j && j.url) return j.url;
+                break;
+            }
+            // Errores de sesión o de formato no se arreglan reintentando.
+            if (r.status === 400 || r.status === 401 || r.status === 403 || r.status === 413) break;
+        } catch { /* sin conexión: se reintenta o se conserva la data URL */ }
     }
+    return v;
 }
 
 // Pasa las fotos viejas (guardadas como base64) a Object Storage.
@@ -1115,48 +1122,68 @@ function imprimirEtiquetaForm() {
 // Siempre resuelve: si el navegador no puede decodificar la imagen (por ejemplo
 // un HEIC de iPhone) avisa en vez de quedarse colgado sin guardar la foto.
 function comprimirImagen(file, max = 360) {
+    // Dibuja la imagen en un canvas y devuelve un JPEG liviano (data URL).
+    const dibujar = fuente => {
+        const w = fuente.width || fuente.naturalWidth || 0;
+        const h = fuente.height || fuente.naturalHeight || 0;
+        if (!w || !h) return '';
+        const k = Math.min(1, max / Math.max(w, h));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(h * k));
+        c.getContext('2d').drawImage(fuente, 0, 0, c.width, c.height);
+        return c.toDataURL('image/jpeg', 0.72);
+    };
     return new Promise(resolve => {
         let listo = false;
         const terminar = v => { if (!listo) { listo = true; resolve(v); } };
+        // Segundo intento (formatos que el <img> no abre, como HEIC en algunos equipos).
+        const porBitmap = async () => {
+            try {
+                if (typeof createImageBitmap !== 'function') { terminar(''); return; }
+                const bmp = await createImageBitmap(file);
+                const url = dibujar(bmp);
+                try { if (bmp.close) bmp.close(); } catch { /* sin cierre */ }
+                terminar(url);
+            } catch { terminar(''); }
+        };
         try {
             const r = new FileReader();
-            r.onerror = () => terminar('');
+            r.onerror = porBitmap;
             r.onload = e => {
                 const img = new Image();
-                img.onerror = () => terminar('');
-                img.onload = () => {
-                    try {
-                        const k = Math.min(1, max / Math.max(img.width, img.height));
-                        const c = document.createElement('canvas');
-                        c.width = Math.max(1, Math.round(img.width * k));
-                        c.height = Math.max(1, Math.round(img.height * k));
-                        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-                        terminar(c.toDataURL('image/jpeg', 0.72));
-                    } catch { terminar(''); }
-                };
+                img.onerror = porBitmap;
+                img.onload = () => { try { terminar(dibujar(img)); } catch { terminar(''); } };
                 img.src = e.target.result;
             };
             r.readAsDataURL(file);
-        } catch { terminar(''); }
-        // Red de seguridad: a los 8 segundos se rinde y avisa.
-        setTimeout(() => terminar(''), 8000);
+        } catch { porBitmap(); }
+        // Red de seguridad: a los 10 segundos se rinde y avisa.
+        setTimeout(() => terminar(''), 10000);
     });
 }
-async function cargarFoto(input) {
-    const f = input.files[0]; if (!f) return;
-    const comprimida = await comprimirImagen(f);
+// Mientras la foto se está comprimiendo, el guardado del producto la espera
+// (así nunca se guarda un producto sin la foto que el usuario acaba de elegir).
+let fotoCargando = null;
+function cargarFoto(input) {
+    const f = input.files[0]; if (!f) return null;
     input.value = '';
-    if (!comprimida) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'No se pudo leer la foto',
-            text: 'Ese formato de imagen no se puede procesar (por ejemplo HEIC de iPhone). Probá con una foto JPG o PNG.',
-            confirmButtonColor: '#0b1f3a'
-        });
-        return;
-    }
-    fotoTemp = comprimida;
-    pintarFotoForm();
+    fotoCargando = (async () => {
+        const comprimida = await comprimirImagen(f);
+        if (!comprimida) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'No se pudo leer la foto',
+                text: 'Ese formato de imagen no se puede procesar (por ejemplo HEIC de iPhone). Probá con una foto JPG o PNG.',
+                confirmButtonColor: '#0b1f3a'
+            });
+            return false;
+        }
+        fotoTemp = comprimida;
+        pintarFotoForm();
+        return true;
+    })();
+    return fotoCargando;
 }
 function quitarFoto() { fotoTemp = ''; pintarFotoForm(); }
 function pintarFotoForm() {
@@ -1178,6 +1205,8 @@ function limpiarFormProducto() {
 function cancelarEdicion() { limpiarFormProducto(); }
 
 async function agregarRepuesto() {
+    // Si la foto recién elegida todavía se está procesando, se espera antes de guardar.
+    if (fotoCargando) { try { await fotoCargando; } catch { /* sin foto */ } fotoCargando = null; }
     const nombre = $('nombreRepuesto').value.trim();
     const cantidad = parseFloat($('cantidadActual').value);
     const unidad = $('unidadRepuesto').value;

@@ -119,6 +119,7 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             get cfg() { return cfg; }, set cfg(v) { cfg = v; },
             get lineasProforma() { return lineasProforma; },
             get borradorProforma() { return borradorProforma; },
+            get fotoTemp() { return fotoTemp; }, set fotoTemp(v) { fotoTemp = v; },
             get lineasVenta() { return lineasVenta; },
             persistir, cargarDatosTaller, calcSplitTrabajo, calcMargenForm, toggleMenu, cerrarMenu, render, mov,
             actualizarUsuarioEncabezado, leerUsuarioSesion, cerrarSesionApp,
@@ -343,6 +344,28 @@ function leerZip(buf) {
         t.agregarProductoACarrito(p);
         assert.equal(t.lineasVenta[0].descuentoMonto, 5);
         assert.equal(t.totalesCarritoVenta().total, 20);
+    });
+
+    await test('registro de producto: la foto elegida se guarda en el producto', async () => {
+        const { t, document } = boot();
+        const campo = (id, v) => { document.getElementById(id).value = v; };
+        const foto = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD';
+        t.fotoTemp = foto;
+        campo('nombreRepuesto', 'Producto con foto');
+        campo('codigoRepuesto', '7590000000024');
+        campo('cantidadActual', '3');
+        campo('unidadRepuesto', 'PZA');
+        campo('precioCompra', '10');
+        campo('precioVenta', '25');
+        await t.agregarRepuesto();
+        assert.equal(t.inventario[0].foto, foto, 'la foto queda guardada en el producto');
+        // En la tarjeta del catálogo se muestra como imagen y con respaldo de icono.
+        t.renderInventario();
+        const html = document.getElementById('listaInventario').innerHTML;
+        assert.match(html, /class="item-thumb has-foto"/);
+        assert.match(html, /<img src="data:image\/jpeg;base64,/);
+        // Al guardar, el campo de foto se limpia para el próximo producto.
+        assert.equal(t.fotoTemp, '', 'la foto temporal se limpia');
     });
 
     await test('panel: alertas de stock muestran anillo, aviso y botón Reponer', () => {
