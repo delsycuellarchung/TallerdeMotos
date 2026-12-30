@@ -1300,21 +1300,15 @@ body {
 .picker-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 12px; }
 .picker-table th {
     background: #f1f5fc; color: #50616b; text-align: left;
-    padding: 5px; font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--line);
+    padding: 8px 6px; font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--line);
 }
-.picker-table td { padding: 5px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; overflow-wrap: anywhere; }
-.picker-table th:nth-child(1) { width: 26px; }
-.picker-table th:nth-child(2) { width: 88px; }
-.picker-table th:nth-child(4) { width: 40px; }
-.picker-table th:nth-child(5) { width: 72px; }
-.picker-table th:nth-child(6) { width: 44px; }
-.picker-table th:nth-child(7) { width: 72px; }
-.picker-table th:nth-child(8) { width: 78px; }
-.picker-table th:nth-child(9) { width: 66px; }
-.picker-table th:nth-child(10) { width: 82px; }
-.picker-table th:nth-child(11) { width: 32px; }
+/* Los anchos por columna viven en el colgroup de pickerTableHTML (app.js),
+   en porcentajes del total: así la tabla ocupa todo el ancho en Ventas y
+   Proformas sin que una columna absorba el excedente. */
+.picker-table td { padding: 8px 6px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; overflow-wrap: anywhere; }
 .picker-table .num { text-align: right; font-variant-numeric: tabular-nums; }
-.picker-table .picker-codigo { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11px; }
+.picker-table .picker-codigo { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11px; white-space: nowrap; }
+.picker-table td:nth-child(4) { white-space: nowrap; }
 .picker-table .picker-precio { font-weight: 700; }
 .picker-table .picker-importe { font-weight: 700; }
 .picker-row { cursor: pointer; }

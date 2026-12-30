@@ -1595,7 +1595,12 @@ function recalcularImporteProducto(p) {
 // muestra «—») y, al agregarse con cantidad 1, Total e Importe igualan al precio
 // con Dscto. en Bs 0,00.
 function pickerTableHTML(filas) {
+    // Anchos por columna sobre el total de la tabla (suman 100%): con
+    // table-layout: fixed el colgroup reparte todo el ancho disponible, así
+    // ninguna columna absorbe el espacio sobrante (Producto) ni las demás
+    // quedan amontonadas a la derecha en pantallas anchas.
     return `<div class="table-wrap picker-wrap"><table class="picker-table">`
+        + `<colgroup><col style="width:3%"><col style="width:11%"><col style="width:26%"><col style="width:6%"><col style="width:8%"><col style="width:5%"><col style="width:8%"><col style="width:10%"><col style="width:8%"><col style="width:11%"><col style="width:4%"></colgroup>`
         + `<thead><tr><th class="num">Nº</th><th>Código</th><th>Producto</th><th>U.M.</th><th>Marca</th><th class="num">Cant.</th><th class="num">Precio</th><th class="num">Total</th><th class="num">Dscto.</th><th class="num">Importe</th><th></th></tr></thead>`
         + `<tbody>${filas}</tbody></table></div>`;
 }
