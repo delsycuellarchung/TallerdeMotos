@@ -7,7 +7,7 @@
     <link rel="icon" href="favicon.ico" sizes="any">
     <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32x32.png">
     <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css?v=21">
+    <link rel="stylesheet" href="style.css?v=22">
     <script src="vendor/html5-qrcode.min.js" type="text/javascript" onerror="this.onerror=null;this.src='https://unpkg.com/html5-qrcode'"></script>
     <script src="vendor/JsBarcode.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js'"></script>
     <script src="vendor/sweetalert2.all.min.js" onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/sweetalert2@11'"></script>
@@ -88,9 +88,9 @@
     <!-- ============ ENCABEZADO ============ -->
     <header class="site-header">
         <div class="header-inner">
-            <div class="brand">
+            <button class="brand" type="button" onclick="irA('panel')" title="Ir al panel general" aria-label="Ir al panel general">
                 <img class="brand-logo" src="assets/logo-favio.png" alt="Taller de Motos Favio" width="1251" height="429">
-            </div>
+            </button>
 
             <button class="nav-toggle" id="navToggle" type="button" aria-label="Abrir menú" aria-controls="navPrincipal" aria-expanded="false" onclick="toggleMenu()">
                 <svg class="ic icon-menu" aria-hidden="true"><use href="#i-list"/></svg>

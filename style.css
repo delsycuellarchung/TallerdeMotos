@@ -68,7 +68,15 @@ body {
     display: flex; align-items: center; gap: 12px;
     flex-shrink: 0; margin-left: auto; min-width: 0;
 }
-.brand { display: flex; align-items: center; flex-shrink: 0; }
+/* El logo del encabezado es un botón: lleva al panel general. */
+.brand {
+    display: flex; align-items: center; flex-shrink: 0;
+    padding: 0; margin: 0; border: none; background: none; cursor: pointer;
+    border-radius: 10px; transition: opacity .15s, transform .1s;
+}
+.brand:hover { opacity: .85; }
+.brand:active { transform: scale(.985); }
+.brand:focus-visible { outline: 2px solid var(--brass); outline-offset: 4px; }
 .brand-logo { display: block; width: auto; height: 56px; }
 
 .nav { display: flex; align-items: center; gap: 24px; flex: 1; min-width: 0; }
