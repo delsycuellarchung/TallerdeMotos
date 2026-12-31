@@ -222,7 +222,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Datos compartidos: al iniciar se traen de la base (Neon).
     cargarLogoImprenta();
     cargarEstadoNeon().finally(ocultarCargando);
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { cerrarMenu(); cerrarVistaPrevia(); } });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarMenu(); });
     document.addEventListener('click', e => {
         const nav = $('navPrincipal');
         const btn = $('navToggle');
@@ -378,6 +378,84 @@ function estadoActual() {
     return { version: versionRemota, inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, clientes, cfg, borradorProforma };
 }
 
+// Estado que este dispositivo tiene en memoria, sin la versión.
+function estadoEnMemoria() {
+    return { inventario, servicios, ventas, gastos, trabajos, trabajadores, historial, proformas, clientes, cfg, borradorProforma };
+}
+function copiaEstado(e) {
+    return JSON.parse(JSON.stringify(e || estadoEnMemoria()));
+}
+
+// Última copia confirmada en la base: sirve para saber qué cambió acá cuando
+// otro admin guardó antes (así no se pisa la foto ni el stock del otro).
+var estadoBase = null;
+
+// Mezcla de tres versiones (base = lo último que se leyó de la base,
+// local = lo que hay en este dispositivo, remoto = lo que hay ahora en la base).
+function fusionarObjeto(base, local, remoto) {
+    const salida = {};
+    const campos = new Set([...Object.keys(local || {}), ...Object.keys(remoto || {})]);
+    for (const k of campos) {
+        const b = base ? base[k] : undefined;
+        const l = local ? local[k] : undefined;
+        const r = remoto ? remoto[k] : undefined;
+        const igualAlBase = JSON.stringify(l) === JSON.stringify(b);
+        // Si el campo no cambió acá, gana lo de la base (foto incluida).
+        salida[k] = igualAlBase ? (r === undefined ? l : r) : l;
+    }
+    return salida;
+}
+
+function fusionarLista(base, local, remoto) {
+    const clave = x => String((x && (x.id || x.nombre)) || '');
+    const porId = arr => new Map((comoArray(arr)).map(x => [clave(x), x]));
+    const b = porId(base), l = porId(local), r = porId(remoto);
+    const salida = [];
+    const usados = new Set();
+    for (const [k, v] of porId(remoto)) {
+        const enBase = b.get(k);
+        const enLocal = l.get(k);
+        if (!enLocal) {
+            // Si existía en la base y ya no está acá, lo borraron en este dispositivo.
+            if (enBase) continue;
+            salida.push(v);   // nuevo en la base (lo agregó otro admin)
+        } else {
+            salida.push(fusionarObjeto(enBase || {}, enLocal, v));
+        }
+        usados.add(k);
+    }
+    for (const [k, v] of porId(local)) {
+        if (usados.has(k)) continue;
+        if (r.has(k)) continue;
+        const enBase = b.get(k);
+        // Lo agregado o editado acá se conserva; si no cambió acá y ya no está en
+        // la base, es porque otro admin lo borró.
+        if (!enBase || JSON.stringify(enBase) !== JSON.stringify(v)) salida.push(v);
+    }
+    return salida;
+}
+
+function fusionarEstado(base, local, remoto) {
+    const b = base || local;
+    const lista = k => fusionarLista(b[k], local[k], remoto[k]);
+    const historial = lista('historial')
+        .sort((x, y) => String(y.fecha || '').localeCompare(String(x.fecha || '')));
+    const borradorIgual = JSON.stringify(local.borradorProforma || {}) === JSON.stringify(b.borradorProforma || {});
+    return {
+        inventario: lista('inventario'),
+        servicios: lista('servicios'),
+        ventas: lista('ventas'),
+        gastos: lista('gastos'),
+        trabajos: lista('trabajos'),
+        trabajadores: lista('trabajadores'),
+        historial,
+        proformas: lista('proformas'),
+        clientes: lista('clientes'),
+        cfg: fusionarObjeto(b.cfg, local.cfg, remoto.cfg),
+        borradorProforma: borradorIgual ? remoto.borradorProforma : local.borradorProforma
+    };
+}
+
 // Indicador del encabezado: Guardado / Guardando… / Sin conexión.
 function pintarEstadoGuardado(estado) {
     const el = $('estadoGuardado');
@@ -447,20 +525,34 @@ async function migrarFotosLocales() {
 async function enviarEstadoNeon() {
     if (typeof fetch !== 'function') return false;
     pintarEstadoGuardado('guardando');
+    // Copia de lo que se manda: si el guardado sale bien, pasa a ser el estado base.
+    const enviado = copiaEstado();
     try {
         const r = await fetch('api/estado', {
             method: 'POST',
             keepalive: true,   // alcanza a salir aunque se cierre la pestaña
             headers: { 'Content-Type': 'application/json', ...(await encabezadosAuth()) },
-            body: JSON.stringify(estadoActual())
+            body: JSON.stringify({ version: versionRemota, ...enviado })
         });
         if (r.status === 409) {
-            // Otro dispositivo guardó antes. No se pierde lo recién hecho: se toma la
-            // versión nueva de la base y se reenvía el estado completo con ese número.
+            // Otro admin guardó antes. En vez de pisar lo suyo con datos viejos
+            // (que borraban, por ejemplo, la foto recién subida), se combinan los
+            // datos nuevos de la base con lo hecho acá y se vuelve a guardar.
             const j = await r.json().catch(() => ({}));
-            if (j && j.version !== undefined) versionRemota = Number(j.version) || versionRemota;
+            const versionNueva = (j && j.version !== undefined) ? (Number(j.version) || versionRemota) : versionRemota;
             reintentosConflicto++;
             if (reintentosConflicto <= 3) {
+                const remoto = await traerEstadoRemoto();
+                if (remoto) {
+                    const enRemoto = estadoDeRemoto(remoto);
+                    const local = copiaEstado();
+                    const mezcla = fusionarEstado(estadoBase || local, local, enRemoto);
+                    aplicarEstadoLocal(mezcla, remoto.version);
+                    estadoBase = copiaEstado(enRemoto);
+                    pintarEstadoGuardado('guardando');
+                } else {
+                    versionRemota = versionNueva;
+                }
                 clearTimeout(temporizadorEnvio);
                 temporizadorEnvio = setTimeout(() => { temporizadorEnvio = null; enviarEstadoNeon(); }, 150);
                 return false;
@@ -477,6 +569,7 @@ async function enviarEstadoNeon() {
         reintentosEnvio = 0; reintentosConflicto = 0;
         cambiosSinGuardar = false;
         estadoSincronizado = true;   // la base ya tiene este mismo estado
+        estadoBase = enviado;
         pintarEstadoGuardado('ok');
         return true;
     } catch {
@@ -505,44 +598,57 @@ function programarEnvioNeon() {
 
 // Trae el estado de la base al iniciar. Si la base está vacía y el navegador
 // tiene datos, los sube una vez (migración automática).
+// Trae el estado completo de la base (o null si no se pudo).
+async function traerEstadoRemoto() {
+    if (typeof fetch !== 'function') return null;
+    try {
+        const r = await fetch('api/estado', { cache: 'no-store', headers: await encabezadosAuth() });
+        if (!r.ok) return null;
+        return await r.json();
+    } catch { return null; }
+}
+
+// Convierte lo que devuelve /api/estado en el estado que usa la app.
+function estadoDeRemoto(d) {
+    return {
+        inventario: normalizarInventario(d.inventario),
+        servicios: comoArray(d.servicios),
+        ventas: comoArray(d.ventas),
+        gastos: comoArray(d.gastos),
+        trabajos: comoArray(d.trabajos),
+        trabajadores: normalizarTrabajadores(d.trabajadores),
+        historial: comoArray(d.historial),
+        proformas: comoArray(d.proformas),
+        clientes: comoArray(d.clientes),
+        cfg: Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {}),
+        borradorProforma: (d.borradorProforma && typeof d.borradorProforma === 'object') ? d.borradorProforma : {}
+    };
+}
+
+function aplicarEstadoLocal(e, version) {
+    inventario = e.inventario; servicios = e.servicios; ventas = e.ventas;
+    gastos = e.gastos; trabajos = e.trabajos; trabajadores = e.trabajadores;
+    historial = e.historial; proformas = e.proformas; clientes = e.clientes;
+    cfg = e.cfg; borradorProforma = e.borradorProforma;
+    versionRemota = Number(version) || 0;
+    cargarDatosTaller();
+    render();
+    calcSplitTrabajo();
+    restaurarBorradorProforma();
+}
+
 async function cargarEstadoNeon(esConflicto) {
     if (typeof fetch !== 'function') return false;
     // Si hay cambios locales sin guardar (una venta recién hecha, un producto nuevo),
     // primero se suben. Así la recarga de la base no pisa lo que hizo el usuario.
     if (!esConflicto && cambiosSinGuardar) { await enviarEstadoNeon(); return false; }
     try {
-        const r = await fetch('api/estado', { cache: 'no-store', headers: await encabezadosAuth() });
-        if (!r.ok) { pintarEstadoGuardado('error'); return false; }
-        const d = await r.json();
-        if (esConflicto) {
-            inventario = normalizarInventario(d.inventario); servicios = comoArray(d.servicios);
-            ventas = comoArray(d.ventas); gastos = comoArray(d.gastos); trabajos = comoArray(d.trabajos);
-            trabajadores = normalizarTrabajadores(d.trabajadores); historial = comoArray(d.historial);
-            proformas = comoArray(d.proformas); clientes = comoArray(d.clientes);
-            cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
-            borradorProforma = (d.borradorProforma && typeof d.borradorProforma === 'object') ? d.borradorProforma : {};
-            versionRemota = Number(d.version) || 0;
-            cargarDatosTaller(); render(); calcSplitTrabajo(); restaurarBorradorProforma();
-            return true;
-        }
-        inventario = normalizarInventario(d.inventario);
-        servicios = comoArray(d.servicios);
-        ventas = comoArray(d.ventas);
-        gastos = comoArray(d.gastos);
-        trabajos = comoArray(d.trabajos);
-        trabajadores = normalizarTrabajadores(d.trabajadores);
-        historial = comoArray(d.historial);
-        proformas = comoArray(d.proformas);
-        clientes = comoArray(d.clientes);
-        cfg = Object.assign({ ...DEFAULT_CFG }, d.cfg && typeof d.cfg === 'object' ? d.cfg : {});
-        borradorProforma = (d.borradorProforma && typeof d.borradorProforma === 'object') ? d.borradorProforma : {};
+        const d = await traerEstadoRemoto();
+        if (!d) { pintarEstadoGuardado('error'); return false; }
+        aplicarEstadoLocal(estadoDeRemoto(d), d.version);
         estadoSincronizado = true;
-        versionRemota = Number(d.version) || 0;
-        cargarDatosTaller();
-        render();
-        calcSplitTrabajo();
-        restaurarBorradorProforma();
-        migrarFotosLocales();
+        estadoBase = copiaEstado();
+        if (!esConflicto) migrarFotosLocales();
         return true;
     } catch {
         pintarEstadoGuardado('error');
@@ -1310,7 +1416,11 @@ async function agregarRepuesto() {
 
     if (editandoId) {
         const p = inventario.find(x => x.id === editandoId);
+        const fotoAntes = p.foto || '';
         Object.assign(p, { nombre, cantidadActual: cantidad, unidad, categoria, precioCompra, precioVenta, ubicacion, codigo, marca, codigoInterno, descuento, costoTotal, importe, foto: fotoFinal });
+        // Solo se avisa que la foto se quitó a propósito: así el servidor no la
+        // restaura desde la base creyendo que es un dispositivo desactualizado.
+        if (!fotoFinal && fotoAntes) p.fotoQuitada = true; else delete p.fotoQuitada;
         mov('stock', `Edición de producto "${nombre}" (stock: ${cantidad} ${unidad})`);
         toast('success', 'Producto actualizado');
     } else {
@@ -2086,12 +2196,157 @@ function nuevoLectorHtml5(elementoId) {
 function opcionesCamaraHtml5() {
     return {
         fps: 25,
+        // El cuadro de lectura ocupa casi toda la vista: asi entra el codigo
+        // completo aunque la camara este lejos del producto.
         qrbox: (w, h) => ({
-            width: Math.max(160, Math.floor(w * 0.92)),
-            height: Math.max(120, Math.floor(Math.min(h * 0.55, 280)))
+            width: Math.max(160, Math.floor(w * 0.96)),
+            height: Math.max(120, Math.floor(h * 0.94))
         }),
         disableFlip: false
     };
+}
+
+// ---------- Cámara con el decodificador nativo del teléfono ----------
+// BarcodeDetector lee códigos de barras desde más lejos y dice dónde está cada
+// uno, así que se puede pintar en blanco el recuadro de TODO el código.
+function hayDetectorNativo() {
+    return typeof window !== 'undefined' && typeof window.BarcodeDetector === 'function';
+}
+
+async function formatosDetectorNativo() {
+    const BD = window.BarcodeDetector;
+    try {
+        const hay = typeof BD.getSupportedFormats === 'function' ? await BD.getSupportedFormats() : [];
+        if (!Array.isArray(hay) || !hay.length) return undefined;
+        const quiero = ['code_128', 'code_39', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'itf', 'codabar'];
+        const usados = quiero.filter(f => hay.includes(f));
+        return usados.length ? usados : undefined;
+    } catch { return undefined; }
+}
+
+// Pide la cámara en la resolución más alta que acepte el equipo: cuanto más
+// nítido el cuadro, más lejos se puede leer el código.
+async function abrirStreamCamara() {
+    const intentos = [
+        { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, aspectRatio: { ideal: 16 / 9 }, advanced: [{ focusMode: 'continuous' }] } },
+        { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } },
+        { audio: false, video: { facingMode: { ideal: 'environment' } } }
+    ];
+    let ultimo = null;
+    for (const c of intentos) {
+        try { return await navigator.mediaDevices.getUserMedia(c); }
+        catch (e) { ultimo = e; }
+    }
+    throw ultimo || new Error('camara no disponible');
+}
+
+// Pasa el recuadro que da el detector (en píxeles del video) a píxeles de la
+// pantalla, para dibujar la marca blanca justo encima del código.
+function cajaVideoAPantalla(caja, videoAncho, videoAlto, pantallaAncho) {
+    const escala = pantallaAncho / (videoAncho || 1);
+    const x = Math.max(0, Number(caja.x) || 0) * escala;
+    const y = Math.max(0, Number(caja.y) || 0) * escala;
+    const w = Math.max(0, Number(caja.width) || 0) * escala;
+    const h = Math.max(0, Number(caja.height) || 0) * escala;
+    const tope = (videoAlto || 0) * escala;
+    return {
+        x, y, w,
+        h: tope ? Math.min(h, tope - y) : h
+    };
+}
+
+// Arranca la cámara en el contenedor con el lector nativo y el recuadro blanco.
+// Devuelve el objeto para poder detenerla, o null si el navegador no lo soporta.
+async function iniciarCamaraNativa(contenedorId, alLeer) {
+    if (!hayDetectorNativo()) return null;
+    const cont = typeof contenedorId === 'string' ? document.getElementById(contenedorId) : contenedorId;
+    if (!cont) return null;
+
+    const video = document.createElement('video');
+    video.setAttribute('playsinline', '');
+    video.setAttribute('muted', '');
+    video.muted = true;
+    video.autoplay = true;
+    video.style.cssText = 'width:100%;display:block;border-radius:10px;background:#000';
+    const canvas = document.createElement('canvas');
+    canvas.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
+    cont.style.position = 'relative';
+    cont.innerHTML = '';
+    cont.appendChild(video);
+    cont.appendChild(canvas);
+
+    const stream = await abrirStreamCamara();
+    video.srcObject = stream;
+    try { await video.play(); } catch { /* autoplay */ }
+
+    const formatos = await formatosDetectorNativo();
+    const detector = new window.BarcodeDetector(formatos ? { formats: formatos } : undefined);
+    const leer = crearDetectorEstable(alLeer);
+    const ctx = canvas.getContext('2d');
+    const estado = { vivo: true, video, stream, detector, cont };
+
+    let cajaVista = null, vistoEn = 0;
+
+    const pintar = cajas => {
+        const vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+        if (!vw || !vh) return;
+        const ancho = video.clientWidth || cont.clientWidth || vw;
+        const alto = video.clientHeight || Math.round(ancho * vh / vw);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (canvas.width !== Math.round(ancho * dpr) || canvas.height !== Math.round(alto * dpr)) {
+            canvas.width = Math.round(ancho * dpr);
+            canvas.height = Math.round(alto * dpr);
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, ancho, alto);
+        if (!cajas.length) return;
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = Math.max(3, ancho * 0.014);
+        ctx.shadowColor = 'rgba(0,0,0,.5)';
+        ctx.shadowBlur = 8;
+        ctx.lineJoin = 'round';
+        cajas.forEach(c => {
+            const r = cajaVideoAPantalla(c, vw, vh, ancho);
+            if (r.w > 4 && r.h > 4) ctx.strokeRect(r.x, r.y, r.w, r.h);
+        });
+    };
+
+    const bucle = async () => {
+        if (!estado.vivo) return;
+        try {
+            if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+                const codigos = await detector.detect(video);
+                const cajas = (codigos || []).map(c => c.boundingBox).filter(Boolean);
+                if (cajas.length) {
+                    cajaVista = cajas; vistoEn = Date.now();
+                    pintar(cajas);
+                    (codigos || []).forEach(c => leer(c.rawValue));
+                } else if (cajaVista && Date.now() - vistoEn > 600) {
+                    cajaVista = null;
+                    pintar([]);
+                }
+            }
+        } catch { /* cuadro que no se pudo leer */ }
+        if (estado.vivo) setTimeout(bucle, 90);
+    };
+    bucle();
+
+    return {
+        tipo: 'nativa',
+        detener() {
+            estado.vivo = false;
+            try { stream.getTracks().forEach(t => t.stop()); } catch { /* ya cerrada */ }
+            try { video.srcObject = null; } catch { /* ya cerrada */ }
+            try { cont.innerHTML = ''; } catch { /* ya cerrada */ }
+        }
+    };
+}
+
+let camaraNativa = null;
+function detenerCamaraNativa() {
+    if (!camaraNativa) return;
+    try { camaraNativa.detener(); } catch { /* ya detenida */ }
+    camaraNativa = null;
 }
 
 // ---------- Confianza de la lectura de la cámara ----------
@@ -2149,26 +2404,34 @@ function crearDetectorEstable(confirmar, requeridas = 2) {
 }
 
 async function toggleCamara() {
-    if (scanner) { await detenerCamara(); return; }
-    if (typeof Html5Qrcode === 'undefined') { Swal.fire({ icon: 'error', title: 'Escáner no disponible', text: 'No se cargó la librería del lector. Use el ingreso manual del código.' }); return; }
+    if (scanner || camaraNativa) { await detenerCamara(); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         Swal.fire({ icon: 'info', title: 'Cámara no disponible', text: 'El navegador no permite usar la cámara en este modo. Abra el sistema desde http://localhost o HTTPS, o ingrese el código manualmente.' });
         return;
     }
     try {
-        scanner = nuevoLectorHtml5('reader');
         const confirmar = crearDetectorEstable(codigo => procesarCodigo(codigo));
-        await scanner.start({ facingMode: 'environment' }, opcionesCamaraHtml5(), txt => confirmar(txt), () => {});
+        camaraNativa = await iniciarCamaraNativa('reader', confirmar);
+        if (!camaraNativa) {
+            if (typeof Html5Qrcode === 'undefined') {
+                Swal.fire({ icon: 'error', title: 'Escáner no disponible', text: 'No se cargó la librería del lector. Use el ingreso manual del código.' });
+                return;
+            }
+            scanner = nuevoLectorHtml5('reader');
+            await scanner.start({ facingMode: 'environment' }, opcionesCamaraHtml5(), txt => confirmar(txt), () => {});
+        }
         const btnCam = $('btnCamara'); if (btnCam) btnCam.innerHTML = ic('stop') + ' Detener cámara';
     } catch {
-        scanner = null;
+        scanner = null; camaraNativa = null;
         Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador. La cámara requiere abrir el sistema desde http://localhost o HTTPS.' });
     }
 }
 async function detenerCamara() {
-    if (!scanner) return;
-    try { await scanner.stop(); scanner.clear(); } catch { /* ya detenida */ }
-    scanner = null;
+    detenerCamaraNativa();
+    if (scanner) {
+        try { await scanner.stop(); scanner.clear(); } catch { /* ya detenida */ }
+        scanner = null;
+    }
     const b = $('btnCamara'); if (b) b.innerHTML = ic('camera') + ' Activar cámara';
 }
 
@@ -2180,7 +2443,7 @@ async function detenerCamara() {
 let lectorCamara = null;
 
 async function abrirCamaraEscaneo(destino) {
-    if (typeof Html5Qrcode === 'undefined') {
+    if (typeof Html5Qrcode === 'undefined' && !hayDetectorNativo()) {
         Swal.fire({ icon: 'error', title: 'Escáner no disponible', text: 'No se cargó la librería del lector. Escriba el código a mano.' });
         return;
     }
@@ -2192,7 +2455,7 @@ async function abrirCamaraEscaneo(destino) {
     await Swal.fire({
         title: esProforma ? 'Escanear producto para la proforma' : 'Escanear producto para la venta',
         html: `<div id="lectorCamara" style="width:100%"></div>
-            <p style="font-size:13px;color:#6b7a90;margin-top:8px">Apuntá la cámara al código de barras del producto.</p>`,
+            <p style="font-size:13px;color:#6b7a90;margin-top:8px">Apuntá la cámara al código de barras: cuando lo lee, lo marca en blanco. Podés alejarte un poco mientras el código se vea nítido.</p>`, 
         showCancelButton: true,
         confirmButtonText: 'Cerrar',
         cancelButtonText: 'Cancelar',
@@ -2206,21 +2469,29 @@ async function abrirCamaraEscaneo(destino) {
 
 async function iniciarLectorCamara(destino) {
     try {
-        lectorCamara = nuevoLectorHtml5('lectorCamara');
         const confirmar = crearDetectorEstable(codigo => {
             detenerLectorCamara();
             Swal.close();
             if (destino === 'proforma') procesarCodigoProforma(codigo);
             else procesarCodigo(codigo);
         });
+        // Primero el lector del teléfono (lee más lejos y marca el código en blanco).
+        camaraNativa = await iniciarCamaraNativa('lectorCamara', confirmar);
+        if (camaraNativa) return;
+        if (typeof Html5Qrcode === 'undefined') {
+            Swal.fire({ icon: 'error', title: 'Escáner no disponible', text: 'No se cargó la librería del lector. Escriba el código a mano.' });
+            return;
+        }
+        lectorCamara = nuevoLectorHtml5('lectorCamara');
         await lectorCamara.start({ facingMode: 'environment' }, opcionesCamaraHtml5(), txt => confirmar(txt), () => {});
     } catch {
-        lectorCamara = null;
+        lectorCamara = null; camaraNativa = null;
         Swal.fire({ icon: 'error', title: 'No se pudo abrir la cámara', text: 'Verifique los permisos del navegador. La cámara requiere abrir el sistema desde http://localhost o HTTPS.' });
     }
 }
 
 async function detenerLectorCamara() {
+    detenerCamaraNativa();
     if (!lectorCamara) return;
     try { await lectorCamara.stop(); lectorCamara.clear(); } catch { /* ya detenida */ }
     lectorCamara = null;
@@ -3343,9 +3614,13 @@ function construirDocProforma(pf) {
     return doc;
 }
 
-// La proforma sale siempre en hoja carta vertical con el diseño del taller.
-async function imprimirProforma(pf) {
+// La proforma se imprime en hoja carta (diseño del taller) o en ticket de 80 mm.
+// Sin formato explícito se pregunta, igual que en la nota de venta.
+async function imprimirProforma(pf, formato) {
     const doc = construirDocProforma(pf);
+    const fmt = formato || await elegirFormato('¿En qué formato imprimir la proforma?');
+    if (!fmt) return;
+    if (fmt === '80mm') { imprimirHTML(htmlProforma80(doc), { autoHeight: true, width: '80mm' }); return; }
     imprimirHTML(htmlProformaCarta(doc), { width: '216mm' });
 }
 
@@ -3358,84 +3633,6 @@ function autocompletarDatosTallerProforma() {
     };
     poner('pfVendedor', cfg.propietario || CFG_INICIAL.propietario);
     poner('pfVendedorCel', cfg.telefono || '');
-}
-
-// Arma el documento de la proforma que se está cargando en pantalla (sin emitirla).
-function docVistaPreviaProforma() {
-    const t = totalesProforma();
-    const hoy = new Date().toISOString();
-    const pf = {
-        numero: 'PF-' + pad(cfg.proformaN + 1, 4),
-        fecha: hoy,
-        validez: Math.max(1, parseInt($('pfValidez').value) || 7),
-        cliente: $('pfCliente').value.trim() || 'Sin cliente',
-        contacto: $('pfContacto').value.trim(),
-        clienteDireccion: ($('pfDireccion')?.value || '').trim(),
-        clienteCiudad: ($('pfCiudad')?.value || '').trim(),
-        clienteTelefono: ($('pfTelefono')?.value || '').trim(),
-        clienteAtn: ($('pfAtn')?.value || '').trim(),
-        clienteNit: ($('pfNit')?.value || '').trim(),
-        clienteZona: ($('pfZona')?.value || '').trim(),
-        clienteEmail: ($('pfEmail')?.value || '').trim(),
-        vendedor: ($('pfVendedor')?.value || '').trim(),
-        vendedorCel: ($('pfVendedorCel')?.value || '').trim(),
-        vendedorEmail: ($('pfVendedorEmail')?.value || '').trim(),
-        moneda: 'BOLIVIANOS',
-        usuario: leerUsuarioSesion() || '',
-        obs: $('pfObs').value.trim(),
-        items: lineasProforma.map(l => ({ ...l })),
-        subtotal: t.subtotal,
-        descLineas: t.descLineas,
-        montoDesc: t.montoDesc,
-        descuentoPct: t.descuentoPct,
-        descuentoTotal: t.descuentoTotal,
-        total: t.total
-    };
-    return construirDocProforma(pf);
-}
-
-const PREVIEW_CSS = `
-html, body { background: #e8edec !important; }
-body { padding: 18px 0; }
-.ticket, .sheet { margin: 0 auto; background: #fff; box-shadow: 0 10px 30px -10px rgba(16, 28, 38, .35); }
-.sheet { width: min(216mm, 100%); }
-@media (max-width: 640px) { body { padding: 10px 0; } }
-`;
-
-function abrirVistaPrevia(html) {
-    const modal = $('previewModal'), frame = $('previewFrame');
-    if (!modal || !frame) return;
-    frame.srcdoc = html;
-    modal.classList.add('open');
-}
-
-function cerrarVistaPrevia() {
-    const modal = $('previewModal'), frame = $('previewFrame');
-    if (modal) modal.classList.remove('open');
-    if (frame) frame.srcdoc = '';
-}
-
-let vistaPreviaDoc = null;
-
-function vistaPreviaProforma(formato) {
-    if (!lineasProforma.length) {
-        Swal.fire({ icon: 'warning', title: 'Proforma vacía', text: 'Agregue al menos un ítem para ver la vista previa.' });
-        return;
-    }
-    vistaPreviaDoc = docVistaPreviaProforma();
-    mostrarVistaPrevia(formato);
-}
-
-// Dibuja la vista previa en el formato pedido (80mm o carta).
-function mostrarVistaPrevia(formato) {
-    if (!vistaPreviaDoc) return;
-    // La proforma se ve siempre en hoja carta con su diseño.
-    const esProforma = vistaPreviaDoc.tipo === 'PROFORMA';
-    const fmt = esProforma || formato === 'carta' || (formato !== '80mm' && cfg.tamanoImpresion === 'carta') ? 'carta' : '80mm';
-    const base = esProforma ? htmlProformaCarta(vistaPreviaDoc)
-        : (fmt === 'carta' ? htmlTicketCarta(vistaPreviaDoc) : htmlTicket(vistaPreviaDoc));
-    abrirVistaPrevia(base.replace('</head>', `<style>${PREVIEW_CSS}</style></head>`));
-    document.querySelectorAll('.preview-fmt').forEach(b => b.classList.toggle('active', b.dataset.fmt === fmt));
 }
 
 function itemNotaVenta(v) {
@@ -3530,6 +3727,38 @@ function imprimirTicket(doc, formato) {
     imprimirHTML(htmlTicket(doc), { autoHeight: true, width: '80mm' });
 }
 
+// Hoja de estilos común de los comprobantes en ticket térmico de 80 mm.
+const TICKET80_CSS = `
+    <style id="page-size">@page{size:80mm 200mm;margin:0}</style>
+    <style>
+        *{box-sizing:border-box}
+        html,body{margin:0;padding:0}
+        body{width:80mm;font-family:'Segoe UI',Arial,sans-serif;font-size:11px;line-height:1.4;color:#000;background:#fff}
+        .ticket{width:80mm;padding:5mm 5mm 8mm}
+        .t-head{text-align:center;padding-bottom:6px;border-bottom:1px dashed #000}
+        .t-brand{font-size:15px;font-weight:700;letter-spacing:.3px}
+        .t-sub{font-size:10px}
+        .t-doc{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed #000}
+        .t-doc .tipo{font-size:12px;font-weight:700;letter-spacing:1px}
+        .t-doc .meta{text-align:right;font-size:10px}
+        .t-cli{padding:6px 0;border-bottom:1px dashed #000;font-size:10.5px}
+        .t-cli div{margin:1px 0}
+        table{width:100%;border-collapse:collapse}
+        thead th{font-size:9px;text-transform:uppercase;letter-spacing:.4px;text-align:left;padding:4px 0;border-bottom:1px solid #000}
+        thead th.r{text-align:right}
+        tbody td{padding:4px 0;vertical-align:top;border-bottom:1px dotted #999}
+        tbody td.d{width:70%;word-break:break-word}
+        tbody td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+        .q{font-size:9.5px;color:#333}
+        .q.desc{color:#000;font-weight:600}
+        .tot{margin-top:6px}
+        .tot .row{display:flex;justify-content:space-between;padding:2px 0}
+        .tot .row.total{border-top:1px solid #000;margin-top:4px;padding-top:5px;font-size:15px;font-weight:700}
+        .obs{margin-top:8px;font-size:10px}
+        .pie{margin-top:10px;padding-top:6px;border-top:1px dashed #000;text-align:center;font-size:9px;color:#333}
+        .pie .gracias{font-weight:600;font-size:11px;color:#000;margin-bottom:2px}
+    </style>`;
+
 function htmlTicket(doc) {
     const filas = doc.items.map(l => {
         const cant = l.unidad ? `${l.cantidad} ${esc(l.unidad)}` : `${l.cantidad}`;
@@ -3560,36 +3789,7 @@ function htmlTicket(doc) {
     const filasDesc = esProforma
         ? `${descLineas > 0 ? `<div class="row"><span>Descuento</span><span>- ${bs(descLineas)}</span></div>` : ''}${montoDesc > 0 ? `<div class="row"><span>Descuento total${descPctDoc > 0 ? ` (${descPctDoc}%)` : ''}</span><span>- ${bs(montoDesc)}</span></div>` : ''}`
         : (montoDesc > 0 ? `<div class="row"><span>${descTotLabel}</span><span>- ${bs(montoDesc)}</span></div>` : '');
-    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(doc.numero || 'Comprobante')}</title>
-    <style id="page-size">@page{size:80mm 200mm;margin:0}</style>
-    <style>
-        *{box-sizing:border-box}
-        html,body{margin:0;padding:0}
-        body{width:80mm;font-family:'Segoe UI',Arial,sans-serif;font-size:11px;line-height:1.4;color:#000;background:#fff}
-        .ticket{width:80mm;padding:5mm 5mm 8mm}
-        .t-head{text-align:center;padding-bottom:6px;border-bottom:1px dashed #000}
-        .t-brand{font-size:15px;font-weight:700;letter-spacing:.3px}
-        .t-sub{font-size:10px}
-        .t-doc{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:6px 0;border-bottom:1px dashed #000}
-        .t-doc .tipo{font-size:12px;font-weight:700;letter-spacing:1px}
-        .t-doc .meta{text-align:right;font-size:10px}
-        .t-cli{padding:6px 0;border-bottom:1px dashed #000;font-size:10.5px}
-        .t-cli div{margin:1px 0}
-        table{width:100%;border-collapse:collapse}
-        thead th{font-size:9px;text-transform:uppercase;letter-spacing:.4px;text-align:left;padding:4px 0;border-bottom:1px solid #000}
-        thead th.r{text-align:right}
-        tbody td{padding:4px 0;vertical-align:top;border-bottom:1px dotted #999}
-        tbody td.d{width:70%;word-break:break-word}
-        tbody td.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-        .q{font-size:9.5px;color:#333}
-        .q.desc{color:#000;font-weight:600}
-        .tot{margin-top:6px}
-        .tot .row{display:flex;justify-content:space-between;padding:2px 0}
-        .tot .row.total{border-top:1px solid #000;margin-top:4px;padding-top:5px;font-size:15px;font-weight:700}
-        .obs{margin-top:8px;font-size:10px}
-        .pie{margin-top:10px;padding-top:6px;border-top:1px dashed #000;text-align:center;font-size:9px;color:#333}
-        .pie .gracias{font-weight:600;font-size:11px;color:#000;margin-bottom:2px}
-    </style></head><body><div class="ticket">
+    const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(doc.numero || 'Comprobante')}</title>${TICKET80_CSS}</head><body><div class="ticket">
         <div class="t-head">
             <div class="t-brand">${esc(cfg.nombre)}</div>
             ${cfg.propietario ? `<div class="t-sub">${esc(cfg.propietario)}</div>` : ''}
@@ -3946,8 +4146,82 @@ function htmlProformaCarta(doc) {
     </div></body></html>`;
 }
 
-function reimprimirProforma(id) {
-    const pf = proformas.find(p => p.id === id); if (pf) imprimirProforma(pf);
+// Proforma en ticket térmico de 80 mm: mismo diseño que la nota de venta.
+function htmlProforma80(doc) {
+    const filas = (doc.items || []).map(l => {
+        const cant = Number(l.cantidad) || 0;
+        const precio = Number(l.precio) || 0;
+        const bruto = cant * precio;
+        const dscto = Math.max(0, Number(l.descuentoMonto) || 0);
+        const importe = bruto - dscto;
+        const cantTxt = l.unidad ? `${cantidadTxt(cant)} ${esc(l.unidad)}` : `${cantidadTxt(cant)}`;
+        const cod = l.codigo ? ` <span class="q">(${esc(l.codigo)})</span>` : '';
+        const marca = l.marca ? `<br><span class="q">${esc(l.marca)}</span>` : '';
+        return `<tr>
+            <td class="d"><b>${esc(l.nombre || '')}</b>${cod}${marca}<br><span class="q">${cantTxt} × ${dosDec(precio)}</span>${dscto > 0 ? `<br><span class="q desc">Desc. - ${dosDec(dscto)}</span>` : ''}</td>
+            <td class="r">${dosDec(importe)}</td>
+        </tr>`;
+    }).join('');
+
+    const descuento = Math.max(0, Number(doc.descLineas) || 0) + Math.max(0, Number(doc.montoDesc) || 0);
+    const tel = doc.clienteTelefono || doc.contacto || '';
+    const datosCliente = [
+        doc.clienteAtn ? `<div><b>ATN:</b> ${esc(doc.clienteAtn)}</div>` : '',
+        doc.clienteNit ? `<div><b>NIT:</b> ${esc(doc.clienteNit)}</div>` : '',
+        tel ? `<div><b>Tel:</b> ${esc(tel)}</div>` : '',
+        doc.clienteDireccion ? `<div><b>Dir.:</b> ${esc(doc.clienteDireccion)}</div>` : '',
+        doc.clienteCiudad ? `<div><b>Ciudad:</b> ${esc(doc.clienteCiudad)}</div>` : '',
+        doc.clienteEmail ? `<div><b>Email:</b> ${esc(doc.clienteEmail)}</div>` : ''
+    ].filter(Boolean).join('');
+    const usuario = leerUsuarioSesion() || doc.usuario || '';
+
+    return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(doc.numero || 'PROFORMA')}</title>${TICKET80_CSS}</head><body><div class="ticket">
+        <div class="t-head">
+            <div class="t-brand">${esc(cfg.nombre)}</div>
+            ${cfg.propietario ? `<div class="t-sub">${esc(cfg.propietario)}</div>` : ''}
+            ${cfg.direccion ? `<div class="t-sub">${esc(cfg.direccion)}</div>` : ''}
+            ${cfg.telefono ? `<div class="t-sub">Tel: ${esc(cfg.telefono)}</div>` : ''}
+            ${cfg.nit ? `<div class="t-sub">NIT: ${esc(cfg.nit)}</div>` : ''}
+        </div>
+        <div class="t-doc">
+            <div class="tipo">PROFORMA</div>
+            <div class="meta">
+                ${doc.numero ? `<div><b>${esc(doc.numero)}</b></div>` : ''}
+                <div>${fmtDia(doc.fecha)}</div>
+                ${doc.vence ? `<div>Válida hasta: ${fmtDia(doc.vence)}</div>` : ''}
+                <div>${esc(doc.moneda || 'BOLIVIANOS')}</div>
+            </div>
+        </div>
+        <div class="t-cli">
+            <div><b>Cliente:</b> ${esc(doc.cliente || 'Consumidor final')}</div>
+            ${datosCliente}
+        </div>
+        <table>
+            <thead><tr><th>Descripción</th><th class="r">Importe</th></tr></thead>
+            <tbody>${filas}</tbody>
+        </table>
+        <div class="tot">
+            <div class="row"><span>Subtotal</span><span>${dosDec(doc.subtotal)}</span></div>
+            ${descuento > 0 ? `<div class="row"><span>Descuento</span><span>- ${dosDec(descuento)}</span></div>` : ''}
+            <div class="row total"><span>TOTAL</span><span>${dosDec(doc.total)}</span></div>
+        </div>
+        ${doc.obs ? `<div class="obs"><b>Obs.:</b> ${esc(doc.obs)}</div>` : ''}
+        <div class="obs">
+            ${doc.vendedor ? `<div><b>Vendedor:</b> ${esc(doc.vendedor)}</div>` : ''}
+            ${doc.vendedorCel ? `<div><b>Cel.:</b> ${esc(doc.vendedorCel)}</div>` : ''}
+            ${doc.vendedorEmail ? `<div><b>Email:</b> ${esc(doc.vendedorEmail)}</div>` : ''}
+            ${usuario ? `<div><b>Usuario:</b> ${esc(usuario)}</div>` : ''}
+        </div>
+        <div class="pie">
+            <div class="gracias">¡Gracias por su preferencia!</div>
+            ${esc(doc.nota || '')}
+        </div>
+    </div></body></html>`;
+}
+
+async function reimprimirProforma(id) {
+    const pf = proformas.find(p => p.id === id);
+    if (pf) await imprimirProforma(pf);
 }
 
 // Los datos del taller ya no tienen formulario en pantalla: se imprimen los que

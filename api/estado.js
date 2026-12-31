@@ -439,6 +439,17 @@ function preparar(datos) {
     };
 }
 
+// Si el producto llega sin foto pero en la base tiene una, se conserva la de
+// la base (un dispositivo desactualizado no debe borrar una foto recién subida).
+// Solo se quita cuando el cliente marca el producto con fotoQuitada.
+function protegerFotos(productos, fotosPrevias, quitadas) {
+    for (const p of productos) {
+        const previa = fotosPrevias.get(p.id);
+        if (!p.foto && previa && !quitadas.has(p.id)) p.foto = previa;
+    }
+    return productos;
+}
+
 class ConflictoVersion extends Error {
     constructor(version) { super('conflicto'); this.version = version; }
 }
@@ -454,6 +465,15 @@ async function guardarEstado(datos) {
     if (datos && datos.version !== undefined && datos.version !== null) {
         if (num(datos.version) !== versionActual) throw new ConflictoVersion(versionActual);
     }
+
+    // Red de seguridad para las fotos: si un dispositivo con datos viejos guarda
+    // el inventario sin la foto de un producto que sí la tiene en la base, se
+    // conserva la de la base. Solo se borra si el cliente avisa fotoQuitada.
+    const fotosPrevias = new Map((await q`SELECT id, foto FROM productos`).map(r => [r.id, r.foto || '']));
+    const fotoQuitada = new Set((Array.isArray(datos.inventario) ? datos.inventario : [])
+        .filter(p => p && p.fotoQuitada)
+        .map(p => texto(p.id)));
+    protegerFotos(d.productos, fotosPrevias, fotoQuitada);
 
     const resultados = await q.transaction(tx => [
         tx`DELETE FROM proforma_items`,
@@ -575,3 +595,6 @@ module.exports = async function handler(req, res) {
     }
     return enviar(res, 405, { error: 'Método no permitido' });
 };
+
+// Se expone para las pruebas (no se usa desde Vercel).
+module.exports.protegerFotos = protegerFotos;

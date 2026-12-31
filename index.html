@@ -745,8 +745,7 @@
                             <div id="pfDescTotalRow" style="display:none"><span>Descuento total (%)</span><b id="pfDescTotal">Bs 0.00</b></div>
                             <div class="grand"><span>Total</span><b id="pfTotal">Bs 0.00</b></div>
                         </div>
-                        <button class="btn btn-outline btn-block" onclick="vistaPreviaProforma()" style="margin-bottom:8px"><svg class="ic"><use href="#i-eye"/></svg>Vista previa</button>
-                        <button class="btn btn-primary btn-block" onclick="generarProforma()"><svg class="ic"><use href="#i-printer"/></svg>Generar e imprimir proforma</button>
+                        <button class="btn btn-primary btn-block" onclick="generarProforma()"><svg class="ic"><use href="#i-printer"/></svg>Imprimir proforma</button>
                     </div>
 
                     <div class="card">
@@ -797,20 +796,6 @@
     </main>
 </div>
 
-<div class="preview-overlay" id="previewModal" onclick="cerrarVistaPrevia()" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
-    <div class="preview-dialog" onclick="event.stopPropagation()">
-        <div class="preview-head">
-            <h3 id="previewTitle"><svg class="ic"><use href="#i-eye"/></svg>Vista previa de proforma</h3>
-            <div class="preview-fmts" role="group" aria-label="Formato de impresión">
-                <button class="preview-fmt active" data-fmt="80mm" onclick="mostrarVistaPrevia('80mm')">Ticket 80 mm</button>
-                <button class="preview-fmt" data-fmt="carta" onclick="mostrarVistaPrevia('carta')">Hoja carta</button>
-            </div>
-            <button class="icon-btn" title="Cerrar" onclick="cerrarVistaPrevia()"><svg class="ic"><use href="#i-x"/></svg></button>
-        </div>
-        <iframe id="previewFrame" title="Vista previa de la proforma"></iframe>
-    </div>
-</div>
-
-<script src="app.js?v=45"></script>
+<script src="app.js?v=51"></script>
 </body>
 </html>

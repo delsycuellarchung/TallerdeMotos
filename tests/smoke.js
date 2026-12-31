@@ -132,12 +132,13 @@ function boot(seed = {}, sessionSeed = {}, swalHandler = null, fetchStub = null)
             agregarProductoProformaVenta, renderProductosProforma, cambiarPaginaProforma, buscarProformaPagina,
             procesarCodigo, procesarCodigoProforma, escanearAProforma,
             codigoEscaneableValido, crearDetectorEstable, digitoControlEanOk,
+            cajaVideoAPantalla, opcionesCamaraHtml5, hayDetectorNativo,
             guardarBorradorProforma, restaurarBorradorProforma, descartarBorradorProforma, limpiarFormularioProforma,
             agregarProductoAProforma, convertirProformaAVenta, anularVenta, anularProforma,
             totalesProforma, parsearCSV, csvCampo, detectarSeparadorCSV,
             exportarRespaldo, importarRespaldo, cargarEstado, exportarExcel,
             guardarDatosTaller, imprimirProforma, imprimirNotaVenta,
-            vistaPreviaProforma, cerrarVistaPrevia,
+            reimprimirProforma,
             eliminarVenta, eliminarTrabajo, eliminarProforma,
             limpiarHistorial,
             productosSinStock, aplicarReposicionStock, mostrarAlertaStockDiaria
@@ -737,19 +738,80 @@ function leerZip(buf) {
     });
 
     await test('impresión: la proforma sale en hoja carta con su diseño', async () => {
-        const { t, prints } = boot();
+        const { t, prints, swalCalls } = boot();
         const pf = {
             id: 'PF-1', numero: 'PF-0001', fecha: new Date().toISOString(), validez: 7,
             cliente: 'Ana', contacto: '', obs: '', items: [{ id: 'PROD-A', nombre: 'Bujía', unidad: 'u.', cantidad: 2, precio: 25, descuentoMonto: 0, codigo: '7591234567890', marca: 'NGK' }],
             subtotal: 50, descLineas: 0, montoDesc: 0, descuentoPct: 0, descuentoTotal: 0, total: 50
         };
+        // Sin formato explícito se pregunta (el Swal de prueba responde “Ticket 80 mm”).
         await t.imprimirProforma(pf);
-        assert.match(prints[0], /size:letter portrait/, 'hoja carta vertical');
+        assert.ok(swalCalls.some(c => c.showDenyButton && /proforma/i.test(String(c.title || ''))), 'debe preguntar el formato');
+        assert.match(prints[0], /class="ticket"/);
+
+        await t.imprimirProforma(pf, 'carta');
+        const idx = prints.length - 1;
+        assert.match(prints[idx], /size:letter portrait/, 'hoja carta vertical');
+        prints.splice(0, idx);
         assert.match(prints[0], /class="title">PROFORMA</, 'titulo PROFORMA');
         assert.match(prints[0], /N° Cotización/, 'recuadro de cotizacion');
         assert.match(prints[0], /BOLIVIANOS/, 'moneda');
         assert.match(prints[0], /NGK/, 'marca del producto');
         assert.match(prints[0], /Importe/, 'columna importe');
+    });
+
+    await test('impresión: la proforma sale en ticket de 80 mm y respeta el formato', async () => {
+        const { t, prints } = boot();
+        const pf = {
+            id: 'PF-2', numero: 'PF-0002', fecha: new Date().toISOString(), validez: 7,
+            cliente: 'Ana', contacto: '4441234', obs: 'Entrega en taller',
+            vendedor: 'Favio', vendedorCel: '70012345',
+            items: [
+                { id: 'PROD-A', nombre: 'Bujía', unidad: 'u.', cantidad: 2, precio: 25, descuentoMonto: 5, codigo: '7591234567890', marca: 'NGK' },
+                { id: 'PROD-B', nombre: 'Aceite', unidad: 'L', cantidad: 1, precio: 40, descuentoMonto: 0, codigo: '', marca: '' }
+            ],
+            subtotal: 90, descLineas: 5, montoDesc: 0, descuentoPct: 0, descuentoTotal: 5, total: 85
+        };
+
+        await t.imprimirProforma(pf, '80mm');
+        assert.match(prints[0], /class="ticket"/, 'ticket térmico');
+        assert.doesNotMatch(prints[0], /class="sheet"/, 'no usa la hoja carta');
+        assert.match(prints[0], /@page\{size:80mm/, 'tamaño de página 80mm');
+        assert.match(prints[0], /PROFORMA/);
+        assert.match(prints[0], /PF-0002/);
+        assert.match(prints[0], /Válida hasta:/);
+        assert.match(prints[0], /NGK/, 'marca del producto');
+        assert.match(prints[0], /2 u\. × 25,00/, 'cantidad y precio');
+        assert.match(prints[0], /Desc\. - 5,00/, 'descuento por línea');
+        assert.match(prints[0], /TOTAL/, 'total');
+        assert.match(prints[0], /85,00/, 'importe total');
+        assert.match(prints[0], /45,00/, 'importe de la línea con descuento');
+        assert.match(prints[0], /Entrega en taller/, 'observaciones');
+        assert.match(prints[0], /Vendedor:/, 'vendedor');
+
+        // Cancelar el diálogo de formato no imprime nada.
+        const cancel = boot({}, {}, () => ({}));
+        await cancel.t.imprimirProforma(pf);
+        assert.equal(cancel.prints.length, 0);
+    });
+
+    await test('proformas emitidas: imprimir pregunta el formato y no hay vista previa', async () => {
+        const { t, elements, prints, swalCalls } = boot({}, {}, opts => (opts && opts.showDenyButton ? { isDenied: true } : { isConfirmed: true }));
+        t.proformas.push({
+            id: 'PF-E1', numero: 'PF-0007', fecha: new Date().toISOString(), validez: 7,
+            cliente: 'María López', contacto: '4449876', obs: '',
+            items: [{ id: 'PROD-A', nombre: 'Bujía', unidad: 'u.', cantidad: 1, precio: 30, descuentoMonto: 0, codigo: 'A1', marca: 'NGK' }],
+            subtotal: 30, descLineas: 0, montoDesc: 0, descuentoPct: 0, descuentoTotal: 0, total: 30
+        });
+        t.render();
+        const fila = elements.get('tablaProformas').innerHTML;
+        assert.match(fila, /title="Imprimir"/, 'botón de imprimir en la lista');
+        assert.doesNotMatch(fila, /Vista previa/, 'ya no hay botón de vista previa');
+
+        // El botón de imprimir pregunta el formato, igual que la nota de venta.
+        await t.reimprimirProforma('PF-E1');
+        assert.ok(swalCalls.some(c => c.showDenyButton && /proforma/i.test(String(c.title || ''))), 'pregunta el formato');
+        assert.match(prints[prints.length - 1], /size:letter portrait/, 'la opción elegida (carta) manda');
     });
 
     await test('respaldo: rechaza JSON inválido sin borrar datos', async () => {
@@ -1237,6 +1299,98 @@ function leerZip(buf) {
         assert.equal(envios.length, 0, 'no se reenvía nada a la base');
     });
 
+    await test('conflicto: guardar acá no borra la foto que subió otro admin', async () => {
+        const producto = (extra) => ({
+            id: 'P1', nombre: 'Bujía NGK', cantidadActual: 2, precioCompra: 5, precioVenta: 9,
+            unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '', ...extra
+        });
+        const fotoRemota = 'https://storage.example/fotos/productos/foto.jpg';
+        const base = { version: 5, inventario: [producto()], servicios: [], ventas: [], gastos: [], trabajos: [], trabajadores: [], historial: [], proformas: [], clientes: [], cfg: {} };
+        const remoto = { version: 6, inventario: [producto({ foto: fotoRemota })], servicios: [], ventas: [], gastos: [], trabajos: [], trabajadores: [], historial: [], proformas: [], clientes: [], cfg: {} };
+        let versionActual = 5;
+        let yaGuardoElOtro = false;
+        const envios = [];
+        const fetchStub = async (url, opts) => {
+            if (opts && opts.method === 'POST') {
+                const body = JSON.parse(opts.body);
+                envios.push(body);
+                // La primera vez, otro admin guardó justo antes (subió la foto).
+                if (!yaGuardoElOtro) { yaGuardoElOtro = true; versionActual = 6; }
+                if (body.version !== versionActual) return { ok: false, status: 409, json: async () => ({ error: 'conflicto', version: versionActual }) };
+                versionActual++;
+                return { ok: true, status: 200, json: async () => ({ ok: true, version: versionActual }) };
+            }
+            return { ok: true, status: 200, json: async () => (versionActual >= 6 ? remoto : base) };
+        };
+
+        const app = boot({ tallerBD: JSON.stringify(base) }, {}, null, fetchStub);
+        for (let i = 0; i < 5; i++) await tick();
+        assert.equal(app.t.inventario[0].foto, '', 'al inicio la foto todavía no está');
+
+        // Este admin agrega stock (su copia tiene la foto vacía).
+        app.t.inventario[0].cantidadActual = 7;
+        app.t.persistir();
+        for (let i = 0; i < 20 && envios.length < 2; i++) await tick();
+
+        assert.equal(envios.length, 2, 'se reenvía después del conflicto');
+        const final = envios[1].inventario[0];
+        assert.equal(final.foto, fotoRemota, 'la foto que subió el otro admin se conserva');
+        assert.equal(final.cantidadActual, 7, 'el cambio de stock hecho acá también queda');
+        assert.equal(envios[1].version, 6, 'se guarda sobre la versión nueva de la base');
+        assert.equal(app.t.inventario[0].foto, fotoRemota, 'en pantalla ya se ve la foto');
+    });
+
+    await test('conflicto: quitar la foto a propósito sí la borra de la base', async () => {
+        const producto = (extra) => ({
+            id: 'P1', nombre: 'Bujía NGK', cantidadActual: 2, precioCompra: 5, precioVenta: 9,
+            unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'B1', foto: '', ...extra
+        });
+        const fotoRemota = 'https://storage.example/fotos/productos/foto.jpg';
+        const base = { version: 5, inventario: [producto({ foto: fotoRemota })], servicios: [], ventas: [], gastos: [], trabajos: [], trabajadores: [], historial: [], proformas: [], clientes: [], cfg: {} };
+        let versionActual = 5;
+        const envios = [];
+        const fetchStub = async (url, opts) => {
+            if (opts && opts.method === 'POST') {
+                const body = JSON.parse(opts.body);
+                envios.push(body);
+                versionActual++;
+                return { ok: true, status: 200, json: async () => ({ ok: true, version: versionActual }) };
+            }
+            return { ok: true, status: 200, json: async () => base };
+        };
+
+        const app = boot({ tallerBD: JSON.stringify(base) }, {}, null, fetchStub);
+        for (let i = 0; i < 5; i++) await tick();
+        app.t.inventario[0].foto = '';
+        app.t.inventario[0].fotoQuitada = true;
+        app.t.persistir();
+        for (let i = 0; i < 20 && !envios.length; i++) await tick();
+        assert.ok(envios.length, 'se envió el estado');
+        assert.equal(envios[0].inventario[0].foto, '', 'la foto quedó quitada');
+        assert.equal(envios[0].inventario[0].fotoQuitada, true, 'se avisa que el borrado fue a propósito');
+    });
+
+    await test('servidor: una foto ya subida no se borra con datos viejos', () => {
+        const { protegerFotos } = require('../api/estado.js');
+        const previas = new Map([['P1', 'https://storage/fotos/p1.jpg'], ['P2', 'https://storage/fotos/p2.jpg']]);
+
+        // Un dispositivo viejo manda los productos sin foto: se conserva la de la base.
+        let filas = protegerFotos([{ id: 'P1', foto: '' }, { id: 'P2', foto: '' }], previas, new Set());
+        assert.deepEqual(filas.map(p => p.foto), ['https://storage/fotos/p1.jpg', 'https://storage/fotos/p2.jpg']);
+
+        // Una foto nueva reemplaza a la anterior.
+        filas = protegerFotos([{ id: 'P1', foto: 'https://storage/fotos/nueva.jpg' }], previas, new Set());
+        assert.equal(filas[0].foto, 'https://storage/fotos/nueva.jpg');
+
+        // Si el usuario quitó la foto a propósito, sí se borra.
+        filas = protegerFotos([{ id: 'P1', foto: '' }], previas, new Set(['P1']));
+        assert.equal(filas[0].foto, '');
+
+        // Un producto nuevo sin foto queda sin foto.
+        filas = protegerFotos([{ id: 'P9', foto: '' }], previas, new Set());
+        assert.equal(filas[0].foto, '');
+    });
+
     await test('excel: genera un .xlsx válido con estilos, totales y escape XML', async () => {
         const { t, getExportedBlob } = boot();
         t.inventario.push(
@@ -1291,52 +1445,20 @@ function leerZip(buf) {
         assert.match(zip['xl/worksheets/sheet1.xml'], /<c r="K2" s="10"><v>-6<\/v><\/c>/);
     });
 
-    await test('proforma: vista previa muestra los datos cargados sin emitirla', () => {
-        const { t, elements, swalCalls } = boot();
-        const p = { id: 'PROD-A', nombre: 'Bujía', cantidadActual: 5, precioCompra: 5, precioVenta: 8, unidad: 'u.', categoria: 'Mecánica', ubicacion: 'Caja', codigo: 'A1', foto: '' };
-        t.inventario.push(p);
-
-        const modalAbierto = () => {
-            const m = elements.get('previewModal');
-            return !!(m && m.classList.contains('open'));
-        };
-
-        // Sin líneas avisa y no abre el modal.
-        t.vistaPreviaProforma();
-        assert.equal(modalAbierto(), false);
-        assert.ok(swalCalls.some(c => c.title === 'Proforma vacía'));
-
-        const setInput = (id, value) => {
-            if (!elements.has(id)) elements.set(id, { value: '', textContent: '', innerHTML: '', style: {}, disabled: false, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } } });
-            elements.get(id).value = value;
-        };
-
-        t.agregarProductoAProforma(p, 2);
-        setInput('pfCliente', 'Juan Pérez');
-        setInput('pfContacto', '700 12345');
-        setInput('pfObs', 'Entrega en 3 días');
-        setInput('pfValidez', '5');
-        setInput('pfDescuento', '0');
-        t.vistaPreviaProforma();
-
-        assert.ok(modalAbierto(), 'debe abrir la vista previa');
-        const html = elements.get('previewFrame').srcdoc;
-        assert.match(html, /class="sheet"/);
-        assert.match(html, /Juan Pérez/);
-        assert.match(html, /Bujía/);
-        assert.match(html, /PF-0001/);
-        assert.match(html, /Entrega en 3 días/);
-        assert.match(html, /16[.,]00/); // 2 × 8
-        assert.equal(t.proformas.length, 0, 'la vista previa no emite la proforma');
-
-        t.cerrarVistaPrevia();
-        assert.equal(modalAbierto(), false);
-
-        // La proforma siempre se ve en hoja carta con su diseño.
-        t.cfg.tamanoImpresion = 'carta';
-        t.vistaPreviaProforma();
-        assert.match(elements.get('previewFrame').srcdoc, /class="sheet"/);
-        t.cerrarVistaPrevia();
+    await test('escáner: el recuadro del código se ubica bien sobre la vista de la cámara', () => {
+        const { t } = boot();
+        // Caja del detector en píxeles del video (1920x1080) pasada a la pantalla (360 px de ancho).
+        const caja = t.cajaVideoAPantalla({ x: 192, y: 108, width: 960, height: 540 }, 1920, 1080, 360);
+        assert.ok(Math.abs(caja.x - 36) < 0.001, 'x escalado');
+        assert.ok(Math.abs(caja.y - 20.25) < 0.001, 'y escalado');
+        assert.ok(Math.abs(caja.w - 180) < 0.001, 'ancho escalado');
+        assert.ok(Math.abs(caja.h - 101.25) < 0.001, 'alto escalado');
+        // Nunca se sale por abajo de la vista.
+        const abajo = t.cajaVideoAPantalla({ x: 0, y: 1000, width: 100, height: 500 }, 1920, 1080, 360);
+        assert.ok(abajo.y + abajo.h <= 1080 * 360 / 1920 + 0.001, 'recortada a la vista');
+        // El cuadro de lectura de html5-qrcode cubre casi toda la vista (leer de lejos).
+        const qr = t.opcionesCamaraHtml5().qrbox(400, 300);
+        assert.ok(qr.width >= 380 && qr.height >= 270, 'cuadro grande: ' + JSON.stringify(qr));
     });
 
     await test('escáner: una lectura borrosa de la cámara no se toma como código de producto', async () => {
